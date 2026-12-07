@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Nyumba Direct",
+    "slug": "nyumba-direct",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "nyumbadirect",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.nyumbadirect.app",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Nyumba Direct needs photo library access so landlords can upload National ID and property ownership proof."
+      }
+    },
+    "android": {
+      "package": "com.nyumbadirect.app",
+      "permissions": ["android.permission.READ_MEDIA_IMAGES"]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Nyumba Direct to access your photos to upload verification documents."
+        }
+      ]
+    ]
+  }
+}

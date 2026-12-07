@@ -1,0 +1,49 @@
+﻿Sprint 2 Specification: Property Listing Engine (V2)
+Sprint: 2 of 5 (2 Weeks)
+Project Owner / Lead Developer: Kamugisha Edwin
+Prerequisite: Sprint 1 Exit Gate signed off
+Agreed Stack: React Native, Firebase (Cloud Firestore, Firebase Storage, Cloud Functions)
+
+
+________________
+
+
+1. Sprint Goal & Scope
+Enable verified landlords to create, edit, soft-delete, and manage rental property listings in React Native backed by Cloud Firestore and Firebase Storage, capturing Ugandan property categories, UGX pricing, local utilities, security features, compressed images, and map coordinates.
+In Scope
+* Multi-step React Native listing creation wizard:
+   1. Basics: Title, description, category (apartment, standalone_house, muzigo_single_room, hostel), UGX price, and billing cycle (monthly or semester).
+   2. Local Amenities & Security: Utilities (independent_yaka, shared_yaka, nwsc_water, water_tank) and security (gate, askari, perimeter_wall).
+   3. Photos: Minimum 3 compressed photos uploaded to Firebase Storage (properties/{propertyId}/...).
+   4. Location Pin: Interactive React Native map pin selector with parish/zone and latitude/longitude validation.
+* Landlord "My Listings" screen to view statuses (pending_review, active, rented, rejected), edit details, and mark units as rented or remove them.
+Out of Scope
+* Public tenant search/filters (Sprint 3), contact unlock quotas (Sprint 4), and full admin moderation queue (Sprint 5).
+
+
+________________
+
+
+2. User Stories & Acceptance Criteria
+US-201: Multi-Step Listing Creation in React Native
+* Given a verified landlord completes all 4 wizard steps with at least 3 photos, a positive UGX price, and a valid map pin, when they publish, then media uploads to Firebase Storage and a Firestore properties document is created (pending_review or active per launch rule).
+* Given fewer than 3 photos or invalid/missing required fields, when advancing or publishing, then validation blocks submission with clear field messages.
+US-202: Landlord Listing Editing & Lifecycle Updates
+* Given a landlord owns a listing in Firestore, when they edit it or toggle status between active and rented, then only the owning landlord (or admin) is permitted by Firestore security rules and updatedAt refreshes.
+
+
+________________
+
+
+3. Continuous Testing & QA (Shift-Left)
+* Form & Media Validation: Test <3 photo rejection, large image compression before upload, slow mobile network retry/error handling, and double-tap protection.
+* Firestore Ownership Rules: Confirm Landlord B cannot update or delete Landlord A's properties document.
+* Map Pin Accuracy: Verify selected latitude/longitude and parish/zone persist accurately across app reloads.
+
+
+________________
+
+
+4. Sprint 2 Exit Gate (Project Owner Sign-Off: Kamugisha Edwin)
+* Full listing wizard, image uploads, and landlord listing management pass mobile & Firestore rule tests.
+* Approved by Kamugisha Edwin to advance to Sprint 3.

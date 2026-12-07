@@ -1,0 +1,6 @@
+{
+  "name": "Nyumba Direct — Sprint 1 Auth & Verification",
+  "description": "Interactive Sprint 1 mobile UI and React Native Expo NativeWind TypeScript components for Nyumba Direct (WhatsApp OTP auth, unified tenant/landlord role switching, and landlord KYC verification).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,61 @@
+﻿Sprint 1 Specification: Auth, Roles & Landlord Verification (V2)
+Sprint: 1 of 5 (2 Weeks)
+Project Owner / Lead Developer: Kamugisha Edwin
+Agreed Stack: React Native, Firebase (Auth, Cloud Firestore, Firebase Storage, Cloud Functions), WhatsApp OTP
+
+
+________________
+
+
+1. Sprint Goal & Scope
+Build mobile authentication using WhatsApp OTP dispatched by a dedicated Python microservice running Neonize (whatsmeow Go core) integrated with Firebase Cloud Functions and Firebase Auth Custom Tokens, set up unified role flags (isTenant, isLandlord, isAdmin) in Cloud Firestore, and implement landlord verification document upload and review.
+In Scope
+* React Native sign-up and sign-in screens using phone number + WhatsApp OTP verified via Firebase Cloud Functions, Neonize Python worker, and Firebase Auth custom tokens.
+* Unified users profile document in Firestore supporting seamless role switching between tenant and landlord without separate accounts.
+* Landlord verification submission screen uploading ID/ownership proof to a restricted Firebase Storage path (verifications/{userId}/...) with landlordVerifications records in Firestore.
+* Admin verification approval/rejection workflow updating isLandlord and verification status.
+Out of Scope
+* Property listing creation, search, contact unlock quotas, or payments (covered in later sprints).
+
+
+________________
+
+
+2. User Stories & Acceptance Criteria
+US-101: Tenant Registration & Login via WhatsApp OTP
+* Given a user enters a valid phone number in the React Native app, when they request a WhatsApp OTP, then a Cloud Function generates a time-limited 6-digit code, sends it over WhatsApp, enforces rate limits against OTP spam, and signs the user into Firebase.
+* Given an expired, invalid, or over-attempted OTP, when submitted, then the app shows a clear error and blocks sign-in.
+US-102: Unified Role Switching
+* Given an authenticated user (isTenant: true), when they switch to Landlord mode in the app, then their profile updates in Firestore while keeping a single account identity.
+US-103: Landlord Verification Submission & Admin Review
+* Given a user in Landlord mode submits verification documents, when uploaded to Firebase Storage and saved in landlordVerifications (pending), then an admin can approve (isLandlord: true, verificationStatus: "approved") or reject with a reason.
+
+
+________________
+
+
+WhatsApp OTP Architecture & Flow (Neonize)
+The end-to-end authentication workflow operates across React Native, Cloud Functions, and the Neonize worker service:
+* Request OTP: React Native invokes the Firebase Cloud Function requestWhatsAppOtp with the user's phone number.
+* Validation & Dispatch: The Cloud Function enforces rate limits, persists a hashed OTP with expiry metadata in Cloud Firestore, and invokes the Python Neonize service endpoint.
+* WhatsApp Delivery: The Neonize worker dispatches the 6-digit code via send_message to {phone}@s.whatsapp.net.
+* Verify & Sign-In: The user submits the received OTP to verifyWhatsAppOtp. Upon successful hash and TTL validation, the function returns a Firebase Auth Custom Token, allowing React Native to authenticate via signInWithCustomToken.
+
+
+________________
+
+
+3. Continuous Testing & QA (Shift-Left)
+* WhatsApp OTP Flow: Test valid code sign-in, wrong code, expired code, resend cooldown, and offline/network error banners in React Native.
+* Firestore Security Rules & RBAC: Verify users cannot self-assign isAdmin: true or read other users' private verification documents in Firebase Storage.
+* Role Persistence: Confirm role state survives force-closing and reopening the React Native app.
+* Neonize Worker Health & Session Resilience: Validate WhatsApp session persistence (using session.db or PostgreSQL storage), worker health checks, automatic reconnects, and graceful error handling/fallback when the WhatsApp session disconnects.
+
+
+________________
+
+
+4. Sprint 1 Exit Gate (Project Owner Sign-Off: Kamugisha Edwin)
+* WhatsApp OTP + Firebase login works end-to-end on mobile.
+* Role switching and landlord verification rules pass security and UI tests.
+* Approved by Kamugisha Edwin to advance to Sprint 2.

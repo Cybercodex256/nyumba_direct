@@ -1,0 +1,88 @@
+﻿Pre-Development Project Report: House Rental Application
+Project Owner / Lead Developer: Kamugisha Edwin
+Target Market: Uganda / East Africa (Kampala Metropolitan Area, Mukono, Wakiso, Entebbe)
+Date: December 2026
+Methodology: Agile SDLC with Shift-Left Continuous Testing
+Agreed Stack: React Native (Mobile App), Firebase (Auth, Firestore, Storage, Cloud Functions), WhatsApp OTP
+
+
+________________
+
+
+1. Executive Summary & Vision
+The urban rental housing market in Uganda suffers from broker interference, duplicate or ghost listings, non-refundable viewing fees, and unclear utility setups. This application is designed as a direct-to-landlord and tenant house rental mobile platform tailored for Uganda.
+
+
+Rather than building everything at once, development follows an Agile SDLC with feature-by-feature sprint releases and Shift-Left Continuous Testing, validating every vertical slice (database, backend logic, mobile UI, and edge cases) before moving forward.
+
+
+________________
+
+
+2. Agreed Technology Stack (V2 Baseline)
+* Mobile Application: React Native (mobile app first; responsive web is deferred to post-MVP).
+* Backend & Database: Firebase (Firebase Cloud Functions, Cloud Firestore for structured collections, and Firebase Storage for compressed property and verification media) paired with a dedicated Python service running Neonize (whatsmeow Go core) for WhatsApp OTP delivery and messaging automation.
+* Authentication & Verification: WhatsApp OTP delivered via the Python Neonize service with Firebase Custom Token authentication, paired with unified user role flags (is_tenant, is_landlord, is_admin) and landlord document verification.
+
+
+________________
+
+
+3. Competitive Benchmark Summary
+* Local Benchmarks (RentFreely, Real Estate Database [RED], Xabira, RentEase Uganda): Highlight the value of upfront UGX pricing, map pins, mobile money/local workflows, and anti-broker controls, while showing why duplicate broker listings and poor image optimization hurt trust.
+* Global Discovery Benchmarks (Zillow Rentals, Zumper, Airbnb): Provide clear reference patterns for map/list switching, structured amenity checklists, saved shortlists, and clean mobile cards.
+* Lifecycle Platforms (TurboTenant, RentRedi): Inform post-MVP expansion paths such as rent tracking, lease records, and maintenance requests once discovery and trust are proven.
+
+
+________________
+
+
+4. Core Data Collections (Cloud Firestore)
+* users: uid, phoneNumber, fullName, isTenant, isLandlord, isAdmin, isPhoneVerified, createdAt, updatedAt
+* landlordVerifications: userId, documentType, documentNumber, documentPaths, status (pending | approved | rejected), rejectionReason, reviewedAt
+* properties: landlordId, title, description, category (apartment | standalone_house | muzigo_single_room | hostel), priceUgx, billingCycle (monthly | semester), utilities (independent_yaka, shared_yaka, nwsc_water, water_tank), securityFeatures (gate, askari, perimeter_wall), location (latitude, longitude, parishZone, district), media, status (pending_review | active | rented | rejected), reportCount, createdAt, updatedAt
+* savedProperties: userId, propertyId, savedAt
+* contactUnlocks: userId, propertyId, unlockedAt
+* listingReports: propertyId, reporterUserId, category, description, status, createdAt
+
+
+________________
+
+
+5. MVP Sprint Roadmap (Sprints 1–5)
+Sprint
+	Focus
+	Core Mobile & Firebase Deliverables
+	Sprint 1
+	Auth, Roles & Landlord Verification
+	WhatsApp OTP sign-in via Cloud Functions + Firebase Auth, unified role flags, landlord ID upload to Firebase Storage, and admin approval flow.
+	Sprint 2
+	Property Listing Engine
+	Multi-step React Native listing wizard, UGX pricing & billing cycle, Yaka/water/security tags, map pin picker, image compression, and Firestore properties CRUD.
+	Sprint 3
+	Tenant Discovery & Search
+	Paginated feed of active listings, parish/zone search, filters (price, category, rooms, utilities), and React Native map view with pins.
+	Sprint 4
+	Lead Connection & Anti-Spam Guardrails
+	Property detail screen, Saved/Wishlist screen, tel: and pre-filled wa.me WhatsApp deep links, and Cloud Function daily contact-unlock quota enforcement.
+	Sprint 5
+	Moderation, QA & Closed Beta Launch
+	Admin pending_review approval queue, tenant "Report Listing" modal, "Mark as Rented" toggle, full React Native + Firebase QA regression, and closed beta release.
+	
+
+________________
+
+
+6. Post-MVP Scope (v2.0+)
+* MTN MoMo and Airtel Money in-app rent collection or escrow
+* Native real-time in-app chat (MVP uses direct call and pre-filled WhatsApp deep links)
+* Digital tenancy agreements and maintenance ticket workflows
+* Paid featured listing boosts
+
+
+________________
+
+
+7. Agreed Decisions & Project Owner Sign-Off
+* Agreed Stack: React Native mobile app + Firebase (Custom Token Auth, Firestore, Storage, Cloud Functions) + dedicated Python Neonize (whatsmeow Go core) service for WhatsApp OTP and messaging automation.
+* Project Owner: Kamugisha Edwin — Ready to begin Sprint 1 upon your confirmation.
