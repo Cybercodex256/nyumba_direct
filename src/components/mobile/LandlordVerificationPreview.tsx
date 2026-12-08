@@ -211,9 +211,9 @@ export const LandlordVerificationPreview: React.FC<
             type="button"
             onClick={() => handleSimulatedPick(slot)}
             disabled={isSubmitting || Boolean(pickingSlot)}
-            className="w-full text-left border-2 border-dashed border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#F1F5F9] rounded-2xl p-4 flex items-center gap-3 transition-colors"
+            className="w-full text-left border-2 border-dashed border-[#D6D3C9] bg-[#F7F6F2] hover:bg-[#F1EFEA] rounded-2xl p-4 flex items-center gap-3 transition-colors"
           >
-            <div className="w-10 h-10 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-white border border-[#E6E4DD] flex items-center justify-center shrink-0">
               {isPicking ? (
                 <Loader2 className="w-[19px] h-[19px] text-[#0F5132] animate-spin" />
               ) : (
@@ -235,7 +235,7 @@ export const LandlordVerificationPreview: React.FC<
   const activeError = errorMessage || validationError;
 
   return (
-    <div className="flex flex-col min-h-full bg-[#F8FAFC]">
+    <div className="flex flex-col min-h-full bg-[#F7F6F2]">
       <input
         ref={fileInputRef}
         type="file"
@@ -245,17 +245,17 @@ export const LandlordVerificationPreview: React.FC<
       />
 
       {/* Top Bar */}
-      <div className="flex items-center justify-between px-3 h-14 bg-white border-b border-[#E2E8F0] shrink-0">
+      <div className="flex items-center justify-between px-3 h-14 bg-white border-b border-[#E6E4DD] shrink-0">
         <button
           type="button"
           onClick={onBack}
           disabled={isSubmitting}
           aria-label="Back to profile"
-          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1F5F9]"
+          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1EFEA]"
         >
           <ArrowLeft className="w-[22px] h-[22px]" />
         </button>
-        <span className="text-[16px] font-semibold text-[#0F172A]">
+        <span className="text-[15px] font-semibold text-[#0F172A]">
           Landlord Verification
         </span>
         <div className="w-11 flex items-center justify-end pr-2">
@@ -273,8 +273,8 @@ export const LandlordVerificationPreview: React.FC<
           </p>
         </div>
 
-        {/* Document Type Chips */}
-        <p className="text-[14px] font-semibold text-[#0F172A] mb-2.5">
+        {/* Document Type Selector */}
+        <p className="text-[13px] font-semibold text-[#0F172A] mb-2.5">
           Select verification document type
         </p>
         <div className="flex items-center gap-2 overflow-x-auto pb-4 thin-scroll">
@@ -292,10 +292,10 @@ export const LandlordVerificationPreview: React.FC<
                 type="button"
                 onClick={() => setDocumentType(item.id)}
                 disabled={isSubmitting}
-                className={`h-10 px-3.5 rounded-full border flex items-center gap-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-10 px-3.5 rounded-xl border flex items-center gap-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   selected
                     ? "bg-[#0F5132] border-[#0F5132] text-white"
-                    : "bg-white border-[#E2E8F0] text-[#0F172A] hover:bg-[#F8FAFC]"
+                    : "bg-white border-[#E6E4DD] text-[#0F172A] hover:bg-[#F1EFEA]"
                 }`}
               >
                 <IconComp className="w-3.5 h-3.5" />
@@ -308,7 +308,7 @@ export const LandlordVerificationPreview: React.FC<
         {/* Form Card */}
         <form
           onSubmit={handleSubmit}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm"
+          className="bg-white border border-[#E6E4DD] rounded-2xl p-5"
         >
           <label
             htmlFor="doc-number-input"
@@ -326,7 +326,7 @@ export const LandlordVerificationPreview: React.FC<
             }}
             placeholder={activeDocMeta.placeholder}
             disabled={isSubmitting}
-            className="w-full h-12 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[15px] font-semibold font-mono text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0F5132] focus:bg-white mb-5"
+            className="w-full h-12 px-3.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] text-[15px] font-semibold font-mono text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0F5132] focus:bg-white mb-5"
           />
 
           {renderUploadSlot(

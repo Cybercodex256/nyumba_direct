@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Unified Nyumba Direct user identity with dual Tenant/Landlord/Admin flags.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "phoneNumber": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "isTenant": { "type": "boolean" },
+        "isLandlord": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "isPhoneVerified": { "type": "boolean" },
+        "activeMode": { "type": "string", "enum": ["tenant", "landlord"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "phoneNumber",
+        "fullName",
+        "isTenant",
+        "isLandlord",
+        "isAdmin",
+        "isPhoneVerified",
+        "activeMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LandlordVerification": {
+      "title": "LandlordVerification",
+      "description": "KYC submission with NIN / land title / LC1 documents stored in Cloudinary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "applicantName": { "type": "string", "maxLength": 120 },
+        "applicantPhone": { "type": "string", "maxLength": 20 },
+        "documentType": {
+          "type": "string",
+          "enum": ["national_id", "land_title", "lc1_letter"]
+        },
+        "documentNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "documentUrls": { "type": "array" },
+        "cloudinaryPublicIds": { "type": "array" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "userId",
+        "applicantName",
+        "applicantPhone",
+        "documentType",
+        "documentNumber",
+        "documentUrls",
+        "cloudinaryPublicIds",
+        "status",
+        "submittedAt"
+      ]
+    },
+    "PropertyListing": {
+      "title": "PropertyListing",
+      "description": "Verified landlord rental listing with 3+ compressed Cloudinary photos and Uganda map pin.",
+      "type": "object",
+      "properties": {
+        "landlordId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "apartment",
+            "standalone_house",
+            "muzigo_single_room",
+            "hostel"
+          ]
+        },
+        "priceUgx": { "type": "number" },
+        "billingCycle": { "type": "string", "enum": ["monthly", "semester"] },
+        "utilities": { "type": "array" },
+        "securityFeatures": { "type": "array" },
+        "location": { "type": "object" },
+        "media": { "type": "array" },
+        "status": {
+          "type": "string",
+          "enum": ["active", "rented", "pending_review", "rejected"]
+        },
+        "isDeleted": { "type": "boolean" },
+        "reportCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "landlordId",
+        "title",
+        "description",
+        "category",
+        "priceUgx",
+        "billingCycle",
+        "utilities",
+        "securityFeatures",
+        "location",
+        "media",
+        "status",
+        "isDeleted",
+        "reportCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Unified user accounts keyed by Firebase UID."
+    },
+    "/landlordVerifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/LandlordVerification" },
+      "description": "Landlord KYC verification submissions and admin review decisions."
+    },
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/PropertyListing" },
+      "description": "Direct-to-landlord rental property listings across Uganda."
+    }
+  }
+}

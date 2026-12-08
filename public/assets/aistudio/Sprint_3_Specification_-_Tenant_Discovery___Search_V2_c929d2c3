@@ -1,0 +1,48 @@
+﻿Sprint 3 Specification: Tenant Discovery & Search (V2)
+Sprint: 3 of 5 (2 Weeks)
+Project Owner / Lead Developer: Kamugisha Edwin
+Prerequisite: Sprint 2 Exit Gate signed off
+Agreed Stack: React Native, Firebase (Cloud Firestore, Firebase Storage)
+
+
+________________
+
+
+1. Sprint Goal & Scope
+Deliver the tenant discovery experience in React Native backed by Cloud Firestore, allowing tenants to browse active rental listings, search by neighborhood/parish/zone, filter by price and local utilities, and toggle between a feed list and a map view.
+In Scope
+* Paginated React Native listing feed displaying status == "active" properties only, with thumbnail photo, title, parish/zone, and UGX price (monthly or semester).
+* Search by neighborhood/parish/zone and filters for UGX price range, property category, bedroom count, and utilities (such as independent_yaka and nwsc_water).
+* Toggle between List View and Map View displaying property pins for matching listings.
+* Empty state ("No matching properties") with a one-tap "Reset Filters" button.
+Out of Scope
+* Unlocking landlord phone numbers / WhatsApp deep links (Sprint 4) and admin moderation actions (Sprint 5).
+
+
+________________
+
+
+2. User Stories & Acceptance Criteria
+US-301: Paginated Active Feed & Neighborhood Search
+* Given a tenant opens the discovery screen, when listings load from Cloud Firestore, then only active listings appear in paginated batches with smooth scroll pagination.
+* Given a tenant searches a neighborhood or parish/zone, when results update, then matching active listings appear without crashing on partial or unmatched text.
+US-302: Multi-Filter & Map/List View Switching
+* Given a tenant applies price, category, bedroom, or utility filters, when results render, then every displayed property satisfies all active filters.
+* Given a tenant switches between List View and Map View, when tapping a map pin, then a property preview card appears for that listing.
+
+
+________________
+
+
+3. Continuous Testing & QA (Shift-Left)
+* Status Isolation: Verify pending_review, rented, and rejected listings never appear in tenant discovery queries.
+* Pagination & Filter Edge Cases: Test page boundaries, multi-filter combinations, zero-result reset, and Firestore composite index coverage.
+* Mobile Performance: Test scrolling and image loading on constrained mobile connections.
+
+
+________________
+
+
+4. Sprint 3 Exit Gate (Project Owner Sign-Off: Kamugisha Edwin)
+* Feed pagination, search/filters, map/list toggle, and status isolation pass automated and mobile QA tests.
+* Approved by Kamugisha Edwin to advance to Sprint 4.

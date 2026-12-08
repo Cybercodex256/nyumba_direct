@@ -1,5 +1,10 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  getAuth,
+  setPersistence,
+  type Auth,
+} from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 
 export const firebaseConfig = {
@@ -36,6 +41,7 @@ export function getFirebaseServices(): { app: FirebaseApp; auth: Auth; db: Fires
   }
   if (!cachedAuth) {
     cachedAuth = getAuth(cachedApp);
+    void setPersistence(cachedAuth, browserLocalPersistence).catch(() => {});
   }
   if (!cachedDb) {
     cachedDb = getFirestore(cachedApp);

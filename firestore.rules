@@ -1,0 +1,273 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-:+]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function getUserDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (userDocExists(request.auth.uid) && getUserDoc(request.auth.uid).isAdmin == true) ||
+        (request.auth.token.email_verified == true &&
+          request.auth.token.email == 'kamugishaedwin256@gmail.com')
+      );
+    }
+
+    function isVerifiedLandlord(uid) {
+      return userDocExists(uid) && getUserDoc(uid).isLandlord == true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidTimestampOrIso(val) {
+      return (val is string && val.size() <= 64) || val is timestamp;
+    }
+
+    function isValidUserProfile(data, targetUid) {
+      return data.keys().hasAll([
+          'uid', 'phoneNumber', 'fullName', 'isTenant', 'isLandlord',
+          'isAdmin', 'isPhoneVerified', 'activeMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'phoneNumber', 'fullName', 'isTenant', 'isLandlord',
+          'isAdmin', 'isPhoneVerified', 'activeMode', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == targetUid && data.uid.size() <= 128
+        && data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24
+        && data.fullName is string && data.fullName.size() <= 120
+        && data.isTenant is bool
+        && data.isLandlord is bool
+        && data.isAdmin is bool
+        && data.isPhoneVerified is bool
+        && data.activeMode in ['tenant', 'landlord']
+        && isValidTimestampOrIso(data.createdAt)
+        && isValidTimestampOrIso(data.updatedAt);
+    }
+
+    function isValidUserProfileUpdate(data) {
+      return (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120))
+        && (!('activeMode' in data) || data.activeMode in ['tenant', 'landlord'])
+        && (!('isPhoneVerified' in data) || data.isPhoneVerified is bool)
+        && (!('isLandlord' in data) || data.isLandlord is bool)
+        && (!('updatedAt' in data) || isValidTimestampOrIso(data.updatedAt));
+    }
+
+    function isValidVerificationSubmission(data) {
+      return data.keys().hasAll([
+          'userId', 'applicantName', 'applicantPhone', 'documentType',
+          'documentNumber', 'documentUrls', 'cloudinaryPublicIds',
+          'status', 'rejectionReason', 'submittedAt', 'reviewedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'applicantName', 'applicantPhone', 'documentType',
+          'documentNumber', 'documentUrls', 'cloudinaryPublicIds',
+          'status', 'rejectionReason', 'submittedAt', 'reviewedAt'
+        ])
+        && data.userId is string && data.userId.size() <= 128
+        && data.applicantName is string && data.applicantName.size() <= 120
+        && data.applicantPhone is string && data.applicantPhone.size() <= 24
+        && data.documentType in ['national_id', 'land_title', 'lc1_letter']
+        && data.documentNumber is string && data.documentNumber.size() >= 4 && data.documentNumber.size() <= 64
+        && data.documentUrls is list && data.documentUrls.size() >= 2 && data.documentUrls.size() <= 3
+        && data.documentUrls[0] is string
+        && data.cloudinaryPublicIds is list && data.cloudinaryPublicIds.size() >= 2 && data.cloudinaryPublicIds.size() <= 3
+        && data.cloudinaryPublicIds[0] is string
+        && data.status in ['pending', 'approved', 'rejected']
+        && (data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
+        && isValidTimestampOrIso(data.submittedAt)
+        && (data.reviewedAt == null || isValidTimestampOrIso(data.reviewedAt));
+    }
+
+    function isValidPropertyLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['latitude', 'longitude', 'parishZone', 'district'])
+        && loc.keys().hasOnly(['latitude', 'longitude', 'parishZone', 'district'])
+        && loc.latitude is number && loc.latitude >= -1.5 && loc.latitude <= 4.3
+        && loc.longitude is number && loc.longitude >= 29.5 && loc.longitude <= 35.1
+        && loc.parishZone is string && loc.parishZone.size() >= 2 && loc.parishZone.size() <= 100
+        && loc.district in ['Kampala', 'Wakiso', 'Mukono', 'Entebbe'];
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+          'landlordId', 'title', 'description', 'category', 'priceUgx',
+          'billingCycle', 'utilities', 'securityFeatures', 'location',
+          'media', 'status', 'isDeleted', 'reportCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'landlordId', 'title', 'description', 'category', 'priceUgx',
+          'billingCycle', 'utilities', 'securityFeatures', 'location',
+          'media', 'status', 'isDeleted', 'reportCount', 'createdAt', 'updatedAt'
+        ])
+        && data.landlordId is string && data.landlordId.size() <= 128
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 3000
+        && data.category in ['apartment', 'standalone_house', 'muzigo_single_room', 'hostel']
+        && data.priceUgx is number && data.priceUgx > 0 && data.priceUgx <= 500000000
+        && data.billingCycle in ['monthly', 'semester']
+        && data.utilities is list && data.utilities.size() >= 1 && data.utilities.size() <= 4
+        && data.utilities[0] is string
+        && data.securityFeatures is list && data.securityFeatures.size() <= 3
+        && isValidPropertyLocation(data.location)
+        && data.media is list && data.media.size() >= 3 && data.media.size() <= 8
+        && data.media[0] is map && data.media[0].url is string && data.media[0].publicId is string
+        && data.status in ['active', 'rented', 'pending_review', 'rejected']
+        && data.isDeleted is bool
+        && data.reportCount is number && data.reportCount >= 0
+        && isValidTimestampOrIso(data.createdAt)
+        && isValidTimestampOrIso(data.updatedAt);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId}
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // New user creation via WhatsApp OTP Custom Token: cannot self-assign Landlord or Admin
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().isTenant == true
+        && incoming().isLandlord == false
+        && incoming().isAdmin == false;
+
+      allow update: if isValidId(userId)
+        && isValidUserProfileUpdate(incoming())
+        && (
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'activeMode', 'isPhoneVerified', 'updatedAt'
+            ])
+            && incoming().get('isLandlord', false) == existing().get('isLandlord', false)
+            && incoming().get('isAdmin', false) == existing().get('isAdmin', false))
+          ||
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isLandlord', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /landlordVerifications/{verificationId}
+    // -------------------------------------------------------------------------
+    match /landlordVerifications/{verificationId} {
+      allow get: if isValidId(verificationId)
+        && isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(verificationId)
+        && isSignedIn()
+        && isValidVerificationSubmission(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().rejectionReason == null
+        && incoming().reviewedAt == null;
+
+      allow update: if isValidId(verificationId)
+        && isAdmin()
+        && isValidVerificationSubmission(incoming())
+        && incoming().userId == existing().userId
+        && incoming().submittedAt == existing().submittedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'reviewedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /properties/{propertyId}
+    // -------------------------------------------------------------------------
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId) && (
+        (existing().status == 'active' && existing().isDeleted == false) ||
+        (isSignedIn() && (existing().landlordId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if (
+        (existing().status == 'active' && existing().isDeleted == false) ||
+        (isSignedIn() && (existing().landlordId == request.auth.uid || isAdmin()))
+      );
+
+      // Only Verified Landlords can create active listings under their own UID
+      allow create: if isValidId(propertyId)
+        && isSignedIn()
+        && isValidProperty(incoming())
+        && incoming().landlordId == request.auth.uid
+        && isVerifiedLandlord(request.auth.uid)
+        && incoming().status == 'active'
+        && incoming().isDeleted == false
+        && incoming().reportCount == 0;
+
+      allow update: if isValidId(propertyId)
+        && isSignedIn()
+        && isValidProperty(incoming())
+        && incoming().landlordId == existing().landlordId
+        && incoming().createdAt == existing().createdAt
+        && (existing().landlordId == request.auth.uid || isAdmin())
+        && (
+          // Action 1: Edit property details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'priceUgx', 'billingCycle',
+            'utilities', 'securityFeatures', 'location', 'media', 'updatedAt'
+          ])
+          ||
+          // Action 2: Toggle active <-> rented lifecycle status (or admin moderation status)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              incoming().status in ['active', 'rented'] ||
+              (isAdmin() && incoming().status in ['pending_review', 'rejected'])
+            ))
+          ||
+          // Action 3: Soft delete property listing
+          (incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'updatedAt'])
+            && incoming().isDeleted == true)
+        );
+
+      allow delete: if false;
+    }
+  }
+}

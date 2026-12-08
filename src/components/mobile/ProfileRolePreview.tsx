@@ -6,8 +6,11 @@ import {
   Clock,
   Edit3,
   Home,
+  ListChecks,
   Loader2,
   LogOut,
+  Plus,
+  Search,
   Shield,
   ShieldAlert,
   UserCheck,
@@ -25,12 +28,17 @@ interface ProfileRolePreviewProps {
   verificationStatus: VerificationStatus;
   rejectionReason?: string | null;
   pendingAdminCount?: number;
+  listingCount?: number;
+  activeRentalCount?: number;
   isSwitchingRole?: boolean;
   isSavingName?: boolean;
   onSwitchMode: (mode: ActiveRoleMode) => Promise<void> | void;
   onUpdateFullName?: (fullName: string) => Promise<void> | void;
+  onNavigateBrowseRentals?: () => void;
   onNavigateVerification: () => void;
   onNavigateAdminQueue?: () => void;
+  onNavigateMyListings?: () => void;
+  onNavigateCreateListing?: () => void;
   onSignOut: () => void;
 }
 
@@ -40,12 +48,17 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
   verificationStatus,
   rejectionReason = null,
   pendingAdminCount = 0,
+  listingCount = 0,
+  activeRentalCount = 0,
   isSwitchingRole = false,
   isSavingName = false,
   onSwitchMode,
   onUpdateFullName,
+  onNavigateBrowseRentals,
   onNavigateVerification,
   onNavigateAdminQueue,
+  onNavigateMyListings,
+  onNavigateCreateListing,
   onSignOut,
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
@@ -69,22 +82,30 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full bg-[#F8FAFC]">
+    <div className="flex flex-col min-h-full bg-[#F7F6F2]">
       {/* Header */}
-      <div className="px-5 h-14 flex items-center justify-between bg-white border-b border-[#E2E8F0] shrink-0">
-        <span className="text-[18px] font-bold text-[#0F172A]">Account &amp; Roles</span>
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#0F5132]">
+      <div className="px-5 h-14 flex items-center justify-between bg-white border-b border-[#E6E4DD] shrink-0">
+        <span className="text-[17px] font-bold text-[#0F172A] tracking-tight">
+          Account &amp; Roles
+        </span>
+        <div
+          className={`flex items-center gap-1.5 text-[12px] font-semibold ${
+            user.isPhoneVerified ? "text-[#0F5132]" : "text-[#D97706]"
+          }`}
+        >
           <UserCheck className="w-[15px] h-[15px]" />
-          <span>WhatsApp Verified</span>
+          <span>
+            {user.isPhoneVerified ? "WhatsApp Verified" : "Sign In Required"}
+          </span>
         </div>
       </div>
 
       <div className="px-5 pt-5 pb-8 flex flex-col gap-4">
         {/* Unified User Identity Card */}
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+        <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-full bg-[#E6F4EC] flex items-center justify-center shrink-0">
-              <span className="text-[16px] font-bold text-[#0F5132]">
+            <div className="w-12 h-12 rounded-xl bg-[#0F5132] flex items-center justify-center shrink-0">
+              <span className="text-[16px] font-bold text-white tracking-tight">
                 {initials || "ND"}
               </span>
             </div>
@@ -103,7 +124,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                     type="button"
                     onClick={handleSaveName}
                     disabled={isSavingName}
-                    className="h-10 px-3 rounded-lg bg-[#0F5132] text-white text-[13px] font-semibold flex items-center justify-center shrink-0"
+                    className="h-10 px-3 rounded-lg bg-[#0F5132] hover:bg-[#093622] text-white text-[13px] font-semibold flex items-center justify-center shrink-0"
                   >
                     {isSavingName ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
                   </button>
@@ -129,64 +150,62 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                 </div>
               )}
 
-              <p className="text-[13px] text-[#475569] font-mono tabular-nums mt-0.5">
+              <p className="text-[12.5px] text-[#475569] font-mono tabular-nums mt-0.5">
                 {user.phoneNumber}
               </p>
             </div>
           </div>
 
-          <div className="mt-4 pt-3.5 border-t border-[#E2E8F0]">
-            <p className="text-[12px] text-[#475569]">
-              Active Flags:{" "}
-              <span className="font-semibold text-[#0F172A]">
-                {[
-                  user.isTenant ? "Tenant" : null,
-                  user.isLandlord ? "Verified Landlord" : null,
-                  user.isAdmin ? "Admin" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Tenant"}
-              </span>
-            </p>
+          <div className="mt-4 pt-3.5 border-t border-[#E6E4DD] flex items-center justify-between text-[12px] text-[#475569]">
+            <span>Roles</span>
+            <span className="font-semibold text-[#0F172A]">
+              {[
+                user.isTenant ? "Tenant" : null,
+                user.isLandlord ? "Verified Landlord" : null,
+                user.isAdmin ? "Admin" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Tenant"}
+            </span>
           </div>
         </div>
 
         {/* US-102: Unified Role Switcher */}
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+        <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
           <h3 className="text-[15px] font-bold text-[#0F172A] mb-1">
-            Active Workspace Mode
+            Workspace Mode
           </h3>
           <p className="text-[13px] leading-[19px] text-[#475569] mb-4">
-            Switch between searching homes and managing properties with one account.
+            Switch between searching homes and managing your rental listings.
           </p>
 
-          <div className="grid grid-cols-2 bg-[#F1F5F9] rounded-full p-1">
+          <div className="grid grid-cols-2 bg-[#F1EFEA] rounded-xl p-1 gap-1">
             <button
               type="button"
               onClick={() => onSwitchMode("tenant")}
               disabled={isSwitchingRole}
-              className={`h-11 rounded-full flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all whitespace-nowrap ${
+              className={`h-11 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all whitespace-nowrap ${
                 activeMode === "tenant"
-                  ? "bg-[#0F5132] text-white shadow-sm"
+                  ? "bg-[#0F5132] text-white"
                   : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
               <Home className="w-4 h-4" />
-              <span>Tenant Mode</span>
+              <span>Tenant</span>
             </button>
 
             <button
               type="button"
               onClick={() => onSwitchMode("landlord")}
               disabled={isSwitchingRole}
-              className={`h-11 rounded-full flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all whitespace-nowrap ${
+              className={`h-11 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all whitespace-nowrap ${
                 activeMode === "landlord"
-                  ? "bg-[#0F5132] text-white shadow-sm"
+                  ? "bg-[#0F5132] text-white"
                   : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
               <Building2 className="w-4 h-4" />
-              <span>Landlord Mode</span>
+              <span>Landlord</span>
             </button>
           </div>
 
@@ -200,19 +219,38 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
 
         {/* Contextual Mode Content */}
         {activeMode === "tenant" ? (
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center gap-2.5 mb-2">
+          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 flex flex-col gap-3.5">
+            <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-[#E6F4EC] flex items-center justify-center shrink-0">
                 <Home className="w-[18px] h-[18px] text-[#0F5132]" />
               </div>
-              <h4 className="text-[15px] font-bold text-[#0F172A]">Tenant Mode Active</h4>
+              <div>
+                <h4 className="text-[15px] font-bold text-[#0F172A]">
+                  Tenant Mode Active
+                </h4>
+                <p className="text-[12px] text-[#0F5132] font-semibold tabular-nums">
+                  {activeRentalCount} active{" "}
+                  {activeRentalCount === 1 ? "property" : "properties"} available
+                </p>
+              </div>
             </div>
             <p className="text-[13px] leading-[19px] text-[#475569]">
-              Your account is ready to browse verified rentals across Kampala, Wakiso, Mukono, and Entebbe and message landlords directly with zero broker fees.
+              Search active rentals by parish or zone, filter by UGX price, bedrooms, and utilities, and switch between List View and Map View.
             </p>
+            {onNavigateBrowseRentals && (
+              <button
+                type="button"
+                onClick={onNavigateBrowseRentals}
+                className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <Search className="w-4 h-4" />
+                <span>Discover Rental Homes</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         ) : (
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
             {verificationStatus === "unverified" && (
               <>
                 <div className="flex items-start gap-3 mb-4">
@@ -231,7 +269,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateVerification}
-                  className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#0B3D26] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>Start Landlord Verification</span>
                   <ChevronRight className="w-4 h-4" />
@@ -257,7 +295,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateVerification}
-                  className="w-full h-[48px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0F172A] text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#F1EFEA] text-[#0F172A] text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>View or Update Submission</span>
                 </button>
@@ -265,18 +303,51 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
             )}
 
             {verificationStatus === "approved" && (
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#E6F4EC] flex items-center justify-center shrink-0">
-                  <BadgeCheck className="w-[22px] h-[22px] text-[#0F5132]" />
+              <div className="flex flex-col gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#E6F4EC] flex items-center justify-center shrink-0">
+                    <BadgeCheck className="w-[22px] h-[22px] text-[#0F5132]" />
+                  </div>
+                  <div>
+                    <h4 className="text-[15px] font-bold text-[#0F5132]">
+                      Verified Landlord Approved
+                    </h4>
+                    <p className="text-[13px] leading-[19px] text-[#475569] mt-1">
+                      Your identity and ownership documents are verified. You are cleared to publish rental listings.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="text-[15px] font-bold text-[#0F5132]">
-                    Verified Landlord Approved
-                  </h4>
-                  <p className="text-[13px] leading-[19px] text-[#475569] mt-1">
-                    Your identity and ownership documents are verified. You are cleared to publish rental listings.
-                  </p>
-                </div>
+
+                {(onNavigateCreateListing || onNavigateMyListings) && (
+                  <div className="flex flex-col gap-2.5 pt-3.5 border-t border-[#E6E4DD]">
+                    {onNavigateCreateListing && (
+                      <button
+                        type="button"
+                        onClick={onNavigateCreateListing}
+                        className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Plus className="w-[18px] h-[18px]" />
+                        <span>Add New Property</span>
+                      </button>
+                    )}
+                    {onNavigateMyListings && (
+                      <button
+                        type="button"
+                        onClick={onNavigateMyListings}
+                        className="w-full h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#F1EFEA] text-[#0F172A] text-[14px] font-semibold flex items-center justify-between px-4 transition-colors"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ListChecks className="w-4 h-4 text-[#0F5132]" />
+                          <span>My Listings</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 font-mono text-[13px] text-[#0F5132] tabular-nums">
+                          <span>{listingCount}</span>
+                          <ChevronRight className="w-4 h-4 text-[#475569]" />
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -303,7 +374,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateVerification}
-                  className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#0B3D26] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>Resubmit Documents</span>
                   <ChevronRight className="w-4 h-4" />
@@ -318,7 +389,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
           <button
             type="button"
             onClick={onNavigateAdminQueue}
-            className="bg-white border border-[#E2E8F0] rounded-2xl p-4 flex items-center justify-between hover:bg-[#F8FAFC] transition-colors text-left"
+            className="bg-white border border-[#E6E4DD] rounded-2xl p-4 flex items-center justify-between hover:bg-[#F1EFEA]/60 transition-colors text-left"
           >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] flex items-center justify-center shrink-0">
@@ -328,7 +399,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
                 <div className="text-[14px] font-bold text-[#0F172A]">
                   Admin Verification Queue
                 </div>
-                <div className="text-[12px] text-[#475569]">
+                <div className="text-[12px] text-[#475569] tabular-nums">
                   {pendingAdminCount} pending landlord review{pendingAdminCount === 1 ? "" : "s"}
                 </div>
               </div>
@@ -341,7 +412,7 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
         <button
           type="button"
           onClick={onSignOut}
-          className="mt-1 w-full h-[48px] rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+          className="mt-1 w-full h-[48px] rounded-xl border border-[#E6E4DD] bg-white hover:bg-[#F1EFEA] text-[#0F172A] text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
         >
           <LogOut className="w-[17px] h-[17px] text-[#475569]" />
           <span>Sign Out</span>

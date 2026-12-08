@@ -66,14 +66,14 @@ export const AdminVerificationScreen: React.FC<
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]">
+    <SafeAreaView className="flex-1 bg-[#F7F6F2]">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 h-14 bg-white border-b border-[#E2E8F0]">
+      <View className="flex-row items-center justify-between px-4 h-14 bg-white border-b border-[#E6E4DD]">
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
           accessibilityLabel="Back to profile"
-          className="w-11 h-11 rounded-xl items-center justify-center"
+          className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
         >
           <ArrowLeft size={22} color="#0F172A" />
         </Pressable>
@@ -87,10 +87,10 @@ export const AdminVerificationScreen: React.FC<
 
       {/* Filter Tabs */}
       <View className="px-5 pt-4 pb-2">
-        <View className="flex-row bg-[#F1F5F9] rounded-full p-1">
+        <View className="flex-row bg-[#EAE7DF] rounded-xl p-1 gap-1">
           <Pressable
             onPress={() => setFilter("pending")}
-            className={`flex-1 h-10 rounded-full items-center justify-center ${
+            className={`flex-1 h-10 rounded-lg items-center justify-center ${
               filter === "pending" ? "bg-white" : ""
             }`}
           >
@@ -104,7 +104,7 @@ export const AdminVerificationScreen: React.FC<
           </Pressable>
           <Pressable
             onPress={() => setFilter("reviewed")}
-            className={`flex-1 h-10 rounded-full items-center justify-center ${
+            className={`flex-1 h-10 rounded-lg items-center justify-center ${
               filter === "reviewed" ? "bg-white" : ""
             }`}
           >
@@ -124,7 +124,7 @@ export const AdminVerificationScreen: React.FC<
         contentContainerClassName="px-5 pt-2 pb-10 gap-3.5"
       >
         {filteredList.length === 0 ? (
-          <View className="bg-white border border-[#E2E8F0] rounded-2xl p-6 items-center">
+          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-6 items-center">
             <Text className="text-[15px] font-semibold text-[#0F172A]">
               No {filter} submissions
             </Text>
@@ -140,7 +140,7 @@ export const AdminVerificationScreen: React.FC<
             return (
               <View
                 key={item.id}
-                className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm"
+                className="bg-white border border-[#E6E4DD] rounded-2xl p-4"
               >
                 <View className="flex-row items-start justify-between mb-2">
                   <View className="flex-1 pr-2">
@@ -170,7 +170,7 @@ export const AdminVerificationScreen: React.FC<
                 </View>
 
                 {/* Cloudinary document URLs */}
-                <View className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 mb-3 gap-1.5">
+                <View className="bg-[#F7F6F2] border border-[#E6E4DD] rounded-xl p-3 mb-3 gap-1.5">
                   {item.documentUrls.map((url) => (
                     <View key={url} className="flex-row items-center gap-2">
                       <FileText size={14} color="#475569" />
@@ -196,7 +196,7 @@ export const AdminVerificationScreen: React.FC<
                       onPress={() => onApprove(item.id, item.userId)}
                       disabled={isBusy}
                       accessibilityRole="button"
-                      className="flex-1 h-11 rounded-xl bg-[#0F5132] flex-row items-center justify-center gap-1.5"
+                      className="flex-1 h-11 rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-1.5"
                     >
                       {isBusy ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
@@ -228,7 +228,7 @@ export const AdminVerificationScreen: React.FC<
                 )}
 
                 {item.status === "pending" && isRejectOpen && (
-                  <View className="mt-2 pt-3 border-t border-[#E2E8F0]">
+                  <View className="mt-2 pt-3 border-t border-[#E6E4DD]">
                     <Text className="text-[12px] font-semibold text-[#0F172A] mb-2">
                       Select or enter rejection reason
                     </Text>
@@ -240,7 +240,7 @@ export const AdminVerificationScreen: React.FC<
                           className={`px-3 py-2 rounded-lg border ${
                             rejectReason === reason
                               ? "border-[#B91C1C] bg-[#FEF2F2]"
-                              : "border-[#E2E8F0] bg-[#F8FAFC]"
+                              : "border-[#E6E4DD] bg-[#F7F6F2]"
                           }`}
                         >
                           <Text className="text-[12px] text-[#0F172A]">
@@ -254,13 +254,13 @@ export const AdminVerificationScreen: React.FC<
                       value={rejectReason}
                       onChangeText={setRejectReason}
                       placeholder="Custom rejection reason..."
-                      className="h-11 px-3 rounded-xl border border-[#E2E8F0] bg-white text-[13px] text-[#0F172A] mb-2.5"
+                      className="h-11 px-3 rounded-xl border border-[#E6E4DD] bg-white text-[13px] text-[#0F172A] mb-2.5"
                     />
 
                     <View className="flex-row gap-2">
                       <Pressable
                         onPress={() => setRejectingId(null)}
-                        className="flex-1 h-10 rounded-xl border border-[#E2E8F0] items-center justify-center"
+                        className="flex-1 h-10 rounded-xl border border-[#E6E4DD] items-center justify-center"
                       >
                         <Text className="text-[13px] font-semibold text-[#475569]">
                           Cancel

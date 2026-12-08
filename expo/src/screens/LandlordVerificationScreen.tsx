@@ -178,9 +178,9 @@ export const LandlordVerificationScreen: React.FC<
             onPress={() => handlePick(slot)}
             disabled={isSubmitting || Boolean(pickingSlot)}
             accessibilityRole="button"
-            className="border-2 border-dashed border-[#CBD5E1] bg-[#F8FAFC] rounded-2xl p-4 flex-row items-center gap-3 active:bg-[#F1F5F9]"
+            className="border-2 border-dashed border-[#D6D3C9] bg-[#F7F6F2] rounded-2xl p-4 flex-row items-center gap-3 active:bg-[#F1EFEA]"
           >
-            <View className="w-10 h-10 rounded-xl bg-white border border-[#E2E8F0] items-center justify-center">
+            <View className="w-10 h-10 rounded-xl bg-white border border-[#E6E4DD] items-center justify-center">
               {isPicking ? (
                 <ActivityIndicator size="small" color="#0F5132" />
               ) : (
@@ -202,19 +202,19 @@ export const LandlordVerificationScreen: React.FC<
   const activeError = errorMessage || validationError;
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]">
+    <SafeAreaView className="flex-1 bg-[#F7F6F2]">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         {/* Top Bar */}
-        <View className="flex-row items-center justify-between px-4 h-14 bg-white border-b border-[#E2E8F0]">
+        <View className="flex-row items-center justify-between px-4 h-14 bg-white border-b border-[#E6E4DD]">
           <Pressable
             onPress={onBack}
             disabled={isSubmitting}
             accessibilityRole="button"
             accessibilityLabel="Back to profile"
-            className="w-11 h-11 rounded-xl items-center justify-center"
+            className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
           >
             <ArrowLeft size={22} color="#0F172A" />
           </Pressable>
@@ -263,10 +263,10 @@ export const LandlordVerificationScreen: React.FC<
                   disabled={isSubmitting}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  className={`h-10 px-4 rounded-full border flex-row items-center gap-2 ${
+                  className={`h-10 px-4 rounded-xl border flex-row items-center gap-2 ${
                     selected
                       ? "bg-[#0F5132] border-[#0F5132]"
-                      : "bg-white border-[#E2E8F0]"
+                      : "bg-white border-[#E6E4DD]"
                   }`}
                 >
                   <IconComp
@@ -286,7 +286,7 @@ export const LandlordVerificationScreen: React.FC<
           </ScrollView>
 
           {/* Main Form Card */}
-          <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
             <Text className="text-[13px] font-semibold text-[#0F172A] mb-1.5">
               {activeDocMeta.numberLabel}
             </Text>
@@ -300,7 +300,7 @@ export const LandlordVerificationScreen: React.FC<
               placeholderTextColor="#94A3B8"
               autoCapitalize="characters"
               editable={!isSubmitting}
-              className="h-12 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[15px] font-semibold font-mono text-[#0F172A] mb-5"
+              className="h-12 px-3.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] text-[15px] font-semibold font-mono text-[#0F172A] mb-5"
             />
 
             {renderUploadSlot(
@@ -353,7 +353,7 @@ export const LandlordVerificationScreen: React.FC<
               className={`mt-2 h-[52px] rounded-xl flex-row items-center justify-center gap-2 px-5 ${
                 !isFormReady || isSubmitting
                   ? "bg-[#0F5132]/40"
-                  : "bg-[#0F5132] active:bg-[#0B3D26]"
+                  : "bg-[#0F5132] active:bg-[#093622]"
               }`}
             >
               {isSubmitting ? (

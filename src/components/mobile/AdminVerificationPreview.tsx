@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   FileText,
@@ -12,6 +13,8 @@ import type { LandlordVerificationRecord } from "../../types/sprint1";
 interface AdminVerificationPreviewProps {
   verifications: LandlordVerificationRecord[];
   processingId?: string | null;
+  errorMessage?: string | null;
+  onDismissError?: () => void;
   onApprove: (verificationId: string, userId: string) => Promise<void> | void;
   onReject: (
     verificationId: string,
@@ -32,6 +35,8 @@ export const AdminVerificationPreview: React.FC<
 > = ({
   verifications,
   processingId = null,
+  errorMessage = null,
+  onDismissError,
   onApprove,
   onReject,
   onBack,
@@ -58,18 +63,18 @@ export const AdminVerificationPreview: React.FC<
   };
 
   return (
-    <div className="flex flex-col min-h-full bg-[#F8FAFC]">
+    <div className="flex flex-col min-h-full bg-[#F7F6F2]">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 h-14 bg-white border-b border-[#E2E8F0] shrink-0">
+      <div className="flex items-center justify-between px-3 h-14 bg-white border-b border-[#E6E4DD] shrink-0">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to profile"
-          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1F5F9]"
+          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1EFEA]"
         >
           <ArrowLeft className="w-[22px] h-[22px]" />
         </button>
-        <span className="text-[16px] font-semibold text-[#0F172A]">
+        <span className="text-[15px] font-semibold text-[#0F172A]">
           Admin Review Queue
         </span>
         <div className="w-11 flex items-center justify-end pr-2">
@@ -79,14 +84,14 @@ export const AdminVerificationPreview: React.FC<
 
       {/* Filter Tabs */}
       <div className="px-5 pt-4 pb-2">
-        <div className="grid grid-cols-2 bg-[#F1F5F9] rounded-full p-1">
+        <div className="grid grid-cols-2 bg-[#EAE7DF] rounded-xl p-1 gap-1">
           <button
             type="button"
             onClick={() => setFilter("pending")}
-            className={`h-10 rounded-full text-[13px] font-semibold transition-all ${
+            className={`h-10 rounded-lg text-[13px] font-semibold transition-all ${
               filter === "pending"
-                ? "bg-white text-[#0F172A] shadow-sm"
-                : "text-[#475569]"
+                ? "bg-white text-[#0F172A]"
+                : "text-[#475569] hover:text-[#0F172A]"
             }`}
           >
             Pending ({pendingCount})
@@ -94,10 +99,10 @@ export const AdminVerificationPreview: React.FC<
           <button
             type="button"
             onClick={() => setFilter("reviewed")}
-            className={`h-10 rounded-full text-[13px] font-semibold transition-all ${
+            className={`h-10 rounded-lg text-[13px] font-semibold transition-all ${
               filter === "reviewed"
-                ? "bg-white text-[#0F172A] shadow-sm"
-                : "text-[#475569]"
+                ? "bg-white text-[#0F172A]"
+                : "text-[#475569] hover:text-[#0F172A]"
             }`}
           >
             Reviewed ({verifications.length - pendingCount})
@@ -106,6 +111,26 @@ export const AdminVerificationPreview: React.FC<
       </div>
 
       <div className="px-5 pt-2 pb-8 flex flex-col gap-3.5">
+        {errorMessage && (
+          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-3 flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
+              <p className="text-[12px] leading-[17px] text-[#7F1D1D]">
+                {errorMessage}
+              </p>
+            </div>
+            {onDismissError && (
+              <button
+                type="button"
+                onClick={onDismissError}
+                className="text-[11px] font-semibold text-[#B91C1C] shrink-0"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        )}
+
         {filteredList.length === 0 ? (
           <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 text-center">
             <p className="text-[15px] font-semibold text-[#0F172A]">

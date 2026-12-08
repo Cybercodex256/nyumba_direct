@@ -125,19 +125,19 @@ export const WhatsAppOtpScreen: React.FC<WhatsAppOtpScreenProps> = ({
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]">
+    <SafeAreaView className="flex-1 bg-[#F7F6F2]">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         {/* Top App Bar */}
-        <View className="flex-row items-center justify-between px-4 h-14 border-b border-[#E2E8F0] bg-white">
+        <View className="flex-row items-center justify-between px-4 h-14 border-b border-[#E6E4DD] bg-white">
           <Pressable
             onPress={onBack}
             disabled={isLoading}
             accessibilityRole="button"
             accessibilityLabel="Go back"
-            className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1F5F9]"
+            className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
           >
             <ArrowLeft size={22} color="#0F172A" />
           </Pressable>
@@ -170,7 +170,7 @@ export const WhatsAppOtpScreen: React.FC<WhatsAppOtpScreenProps> = ({
           </View>
 
           {/* 6-Digit OTP Card */}
-          <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
             <View className="flex-row justify-between gap-2">
               {digits.map((digit, index) => {
                 const isBoxFocused = focusedIndex === index;
@@ -198,7 +198,7 @@ export const WhatsAppOtpScreen: React.FC<WhatsAppOtpScreenProps> = ({
                           ? "border-2 border-[#0F5132] bg-white text-[#0F172A]"
                           : digit
                             ? "border-[#0F5132]/50 bg-[#E6F4EC]/30 text-[#0F172A]"
-                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]"
+                            : "border-[#E6E4DD] bg-[#F7F6F2] text-[#0F172A]"
                     }`}
                   />
                 );
@@ -265,7 +265,7 @@ export const WhatsAppOtpScreen: React.FC<WhatsAppOtpScreenProps> = ({
               className={`mt-5 h-[52px] rounded-xl flex-row items-center justify-center gap-2 px-5 ${
                 isVerifyDisabled
                   ? "bg-[#0F5132]/40"
-                  : "bg-[#0F5132] active:bg-[#0B3D26]"
+                  : "bg-[#0F5132] active:bg-[#093622]"
               }`}
             >
               {isLoading ? (

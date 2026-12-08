@@ -15,7 +15,10 @@ import {
   Clock,
   Edit3,
   Home,
+  ListChecks,
   LogOut,
+  Plus,
+  Search,
   Shield,
   ShieldAlert,
   UserCheck,
@@ -33,12 +36,17 @@ export interface ProfileRoleScreenProps {
   verificationStatus: VerificationStatus;
   rejectionReason?: string | null;
   pendingAdminCount?: number;
+  listingCount?: number;
+  activeRentalCount?: number;
   isSwitchingRole?: boolean;
   isSavingName?: boolean;
   onSwitchMode: (mode: ActiveRoleMode) => Promise<void> | void;
   onUpdateFullName?: (fullName: string) => Promise<void> | void;
+  onNavigateBrowseRentals?: () => void;
   onNavigateVerification: () => void;
   onNavigateAdminQueue?: () => void;
+  onNavigateMyListings?: () => void;
+  onNavigateCreateListing?: () => void;
   onSignOut: () => void;
 }
 
@@ -48,12 +56,17 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
   verificationStatus,
   rejectionReason = null,
   pendingAdminCount = 0,
+  listingCount = 0,
+  activeRentalCount = 0,
   isSwitchingRole = false,
   isSavingName = false,
   onSwitchMode,
   onUpdateFullName,
+  onNavigateBrowseRentals,
   onNavigateVerification,
   onNavigateAdminQueue,
+  onNavigateMyListings,
+  onNavigateCreateListing,
   onSignOut,
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
@@ -77,11 +90,11 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]">
+    <SafeAreaView className="flex-1 bg-[#F7F6F2]">
       {/* Header */}
-      <View className="px-5 h-14 flex-row items-center justify-between bg-white border-b border-[#E2E8F0]">
+      <View className="px-5 h-14 flex-row items-center justify-between bg-white border-b border-[#E6E4DD]">
         <Text className="text-[18px] font-bold text-[#0F172A]">
-          Account & Roles
+          Account &amp; Roles
         </Text>
         <View className="flex-row items-center gap-1.5">
           <UserCheck size={15} color="#0F5132" />
@@ -96,10 +109,10 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
         contentContainerClassName="px-5 pt-5 pb-10 gap-4"
       >
         {/* Unified User Identity Card */}
-        <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+        <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
           <View className="flex-row items-center gap-3.5">
-            <View className="w-13 h-13 rounded-full bg-[#E6F4EC] items-center justify-center">
-              <Text className="text-[17px] font-bold text-[#0F5132]">
+            <View className="w-13 h-13 rounded-xl bg-[#0F5132] items-center justify-center">
+              <Text className="text-[17px] font-bold text-white">
                 {initials || "ND"}
               </Text>
             </View>
@@ -154,7 +167,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
           </View>
 
           {/* Single-identity Role Metadata */}
-          <View className="mt-4 pt-3.5 border-t border-[#E2E8F0] flex-row items-center justify-between">
+          <View className="mt-4 pt-3.5 border-t border-[#E6E4DD] flex-row items-center justify-between">
             <Text className="text-[12px] text-[#475569]">
               Active Flags:{" "}
               <Text className="font-semibold text-[#0F172A]">
@@ -171,7 +184,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
         </View>
 
         {/* US-102: Unified Role Switcher */}
-        <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+        <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
           <Text className="text-[15px] font-bold text-[#0F172A] mb-1">
             Active Workspace Mode
           </Text>
@@ -180,13 +193,13 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
           </Text>
 
           {/* Segmented Control */}
-          <View className="flex-row bg-[#F1F5F9] rounded-full p-1">
+          <View className="flex-row bg-[#EAE7DF] rounded-xl p-1 gap-1">
             <Pressable
               onPress={() => onSwitchMode("tenant")}
               disabled={isSwitchingRole}
               accessibilityRole="button"
               accessibilityState={{ selected: activeMode === "tenant" }}
-              className={`flex-1 h-11 rounded-full flex-row items-center justify-center gap-2 ${
+              className={`flex-1 h-11 rounded-lg flex-row items-center justify-center gap-2 ${
                 activeMode === "tenant" ? "bg-[#0F5132]" : "bg-transparent"
               }`}
             >
@@ -208,7 +221,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
               disabled={isSwitchingRole}
               accessibilityRole="button"
               accessibilityState={{ selected: activeMode === "landlord" }}
-              className={`flex-1 h-11 rounded-full flex-row items-center justify-center gap-2 ${
+              className={`flex-1 h-11 rounded-lg flex-row items-center justify-center gap-2 ${
                 activeMode === "landlord" ? "bg-[#0F5132]" : "bg-transparent"
               }`}
             >
@@ -238,21 +251,40 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
 
         {/* Contextual Role Panel */}
         {activeMode === "tenant" ? (
-          <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
-            <View className="flex-row items-center gap-2.5 mb-2">
+          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5 gap-3.5">
+            <View className="flex-row items-center gap-2.5">
               <View className="w-9 h-9 rounded-xl bg-[#E6F4EC] items-center justify-center">
                 <Home size={18} color="#0F5132" />
               </View>
-              <Text className="text-[15px] font-bold text-[#0F172A]">
-                Tenant Mode Active
-              </Text>
+              <View className="flex-1">
+                <Text className="text-[15px] font-bold text-[#0F172A]">
+                  Tenant Mode Active
+                </Text>
+                <Text className="text-[12px] font-semibold text-[#0F5132] tabular-nums">
+                  {activeRentalCount} active{" "}
+                  {activeRentalCount === 1 ? "property" : "properties"} available
+                </Text>
+              </View>
             </View>
             <Text className="text-[13px] leading-[19px] text-[#475569]">
-              Your account is ready to browse verified rentals across Kampala, Wakiso, Mukono, and Entebbe and message landlords directly with zero broker fees.
+              Search active rentals by parish or zone, filter by UGX price, bedrooms, and utilities, and switch between List View and Map View.
             </Text>
+            {onNavigateBrowseRentals && (
+              <Pressable
+                onPress={onNavigateBrowseRentals}
+                accessibilityRole="button"
+                className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
+              >
+                <Search size={17} color="#FFFFFF" />
+                <Text className="text-[14px] font-semibold text-white">
+                  Discover Rental Homes
+                </Text>
+                <ChevronRight size={17} color="#FFFFFF" />
+              </Pressable>
+            )}
           </View>
         ) : (
-          <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
             {verificationStatus === "unverified" && (
               <>
                 <View className="flex-row items-start gap-3 mb-4">
@@ -271,7 +303,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
                 <Pressable
                   onPress={onNavigateVerification}
                   accessibilityRole="button"
-                  className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#0B3D26] flex-row items-center justify-center gap-2 px-4"
+                  className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
                 >
                   <Text className="text-[14px] font-semibold text-white">
                     Start Landlord Verification
@@ -299,7 +331,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
                 <Pressable
                   onPress={onNavigateVerification}
                   accessibilityRole="button"
-                  className="h-[48px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] flex-row items-center justify-center gap-2 px-4"
+                  className="h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] active:bg-[#F1EFEA] flex-row items-center justify-center gap-2 px-4"
                 >
                   <Text className="text-[14px] font-semibold text-[#0F172A]">
                     View or Update Submission
@@ -309,18 +341,58 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
             )}
 
             {verificationStatus === "approved" && (
-              <View className="flex-row items-start gap-3">
-                <View className="w-10 h-10 rounded-xl bg-[#E6F4EC] items-center justify-center">
-                  <BadgeCheck size={22} color="#0F5132" />
+              <View className="gap-4">
+                <View className="flex-row items-start gap-3">
+                  <View className="w-10 h-10 rounded-xl bg-[#E6F4EC] items-center justify-center">
+                    <BadgeCheck size={22} color="#0F5132" />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-[15px] font-bold text-[#0F5132]">
+                      Verified Landlord Approved
+                    </Text>
+                    <Text className="text-[13px] leading-[19px] text-[#475569] mt-1">
+                      Your identity and ownership documents are verified. You are cleared to publish rental listings.
+                    </Text>
+                  </View>
                 </View>
-                <View className="flex-1">
-                  <Text className="text-[15px] font-bold text-[#0F5132]">
-                    Verified Landlord Approved
-                  </Text>
-                  <Text className="text-[13px] leading-[19px] text-[#475569] mt-1">
-                    Your identity and ownership documents are verified. You are cleared to publish rental listings.
-                  </Text>
-                </View>
+
+                {(onNavigateCreateListing || onNavigateMyListings) && (
+                  <View className="gap-2.5 pt-3 border-t border-[#E6E4DD]">
+                    {onNavigateCreateListing && (
+                      <Pressable
+                        onPress={onNavigateCreateListing}
+                        accessibilityRole="button"
+                        className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
+                      >
+                        <Plus size={18} color="#FFFFFF" />
+                        <Text className="text-[14px] font-semibold text-white">
+                          Add New Property
+                        </Text>
+                      </Pressable>
+                    )}
+
+                    {onNavigateMyListings && (
+                      <Pressable
+                        onPress={onNavigateMyListings}
+                        accessibilityRole="button"
+                        className="h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] active:bg-[#F1EFEA] flex-row items-center justify-between px-4"
+                      >
+                        <View className="flex-row items-center gap-2.5">
+                          <ListChecks size={17} color="#0F5132" />
+                          <Text className="text-[14px] font-semibold text-[#0F172A]">
+                            My Listings
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center gap-1.5">
+                          <Text className="text-[13px] font-mono font-semibold text-[#0F5132] tabular-nums">
+                            {listingCount}
+                          </Text>
+                          <ChevronRight size={16} color="#475569" />
+                        </View>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
               </View>
             )}
 
@@ -349,7 +421,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
                 <Pressable
                   onPress={onNavigateVerification}
                   accessibilityRole="button"
-                  className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#0B3D26] flex-row items-center justify-center gap-2 px-4"
+                  className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
                 >
                   <Text className="text-[14px] font-semibold text-white">
                     Resubmit Documents
@@ -366,7 +438,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
           <Pressable
             onPress={onNavigateAdminQueue}
             accessibilityRole="button"
-            className="bg-white border border-[#E2E8F0] rounded-2xl p-4 flex-row items-center justify-between active:bg-[#F8FAFC]"
+            className="bg-white border border-[#E6E4DD] rounded-2xl p-4 flex-row items-center justify-between active:bg-[#F7F6F2]"
           >
             <View className="flex-row items-center gap-3">
               <View className="w-10 h-10 rounded-xl bg-[#FEF3C7] items-center justify-center">
@@ -389,7 +461,7 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
         <Pressable
           onPress={onSignOut}
           accessibilityRole="button"
-          className="mt-2 h-[48px] rounded-xl border border-[#E2E8F0] bg-white flex-row items-center justify-center gap-2 active:bg-[#F1F5F9]"
+          className="mt-2 h-[48px] rounded-xl border border-[#E6E4DD] bg-white flex-row items-center justify-center gap-2 active:bg-[#F1EFEA]"
         >
           <LogOut size={17} color="#475569" />
           <Text className="text-[14px] font-semibold text-[#0F172A]">

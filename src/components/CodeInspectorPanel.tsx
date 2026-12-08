@@ -7,14 +7,29 @@ import whatsappOtpCode from "../../expo/src/screens/WhatsAppOtpScreen.tsx?raw";
 import profileRoleCode from "../../expo/src/screens/ProfileRoleScreen.tsx?raw";
 import landlordVerificationCode from "../../expo/src/screens/LandlordVerificationScreen.tsx?raw";
 import adminVerificationCode from "../../expo/src/screens/AdminVerificationScreen.tsx?raw";
+import myListingsCode from "../../expo/src/screens/MyListingsScreen.tsx?raw";
+import listingWizardCode from "../../expo/src/screens/ListingWizardScreen.tsx?raw";
+import tenantBrowseCode from "../../expo/src/screens/TenantBrowseScreen.tsx?raw";
+import tenantDiscoveryMapWebViewCode from "../../expo/src/components/TenantDiscoveryMapWebView.tsx?raw";
+import leafletMapWebViewCode from "../../expo/src/components/LeafletMapPickerWebView.tsx?raw";
 import firebaseConfigCode from "../../expo/src/config/firebase.ts?raw";
 import authServiceCode from "../../expo/src/services/authService.ts?raw";
+import propertyServiceCode from "../../expo/src/services/propertyService.ts?raw";
+import locationServiceCode from "../../expo/src/services/locationService.ts?raw";
 import cloudinaryServiceCode from "../../expo/src/services/cloudinaryService.ts?raw";
 import documentPickerCode from "../../expo/src/hooks/useDocumentPicker.ts?raw";
+import imageCompressorCode from "../../expo/src/hooks/useImageCompressor.ts?raw";
+import tenantDiscoveryUtilsCode from "../../expo/src/utils/tenantDiscovery.ts?raw";
 import authTypesCode from "../../expo/src/types/auth.ts?raw";
+import propertyTypesCode from "../../expo/src/types/property.ts?raw";
 import tailwindConfigCode from "../../expo/tailwind.config.js?raw";
+import metroConfigCode from "../../expo/metro.config.js?raw";
 import expoPackageJsonCode from "../../expo/package.json?raw";
 import expoAppJsonCode from "../../expo/app.json?raw";
+import firestoreRulesCode from "../../firestore.rules?raw";
+import firestoreSprint1RulesCode from "../../firestore.sprint1.rules?raw";
+import firestoreIndexesCode from "../../firestore.indexes.json?raw";
+import firebaseBlueprintCode from "../../firebase-blueprint.json?raw";
 
 export type ExpoFileId =
   | "App.tsx"
@@ -23,14 +38,29 @@ export type ExpoFileId =
   | "ProfileRoleScreen.tsx"
   | "LandlordVerificationScreen.tsx"
   | "AdminVerificationScreen.tsx"
+  | "TenantBrowseScreen.tsx"
+  | "MyListingsScreen.tsx"
+  | "ListingWizardScreen.tsx"
+  | "components/TenantDiscoveryMapWebView.tsx"
+  | "components/LeafletMapPickerWebView.tsx"
   | "config/firebase.ts"
   | "services/authService.ts"
+  | "services/propertyService.ts"
+  | "services/locationService.ts"
   | "services/cloudinaryService.ts"
   | "hooks/useDocumentPicker.ts"
+  | "hooks/useImageCompressor.ts"
+  | "utils/tenantDiscovery.ts"
   | "types/auth.ts"
+  | "types/property.ts"
+  | "firestore.rules"
+  | "firestore.sprint1.rules"
+  | "firestore.indexes.json"
+  | "firebase-blueprint.json"
   | "package.json"
   | "app.json"
-  | "tailwind.config.js";
+  | "tailwind.config.js"
+  | "metro.config.js";
 
 export const EXPO_FILES: Array<{
   id: ExpoFileId;
@@ -75,6 +105,36 @@ export const EXPO_FILES: Array<{
     code: adminVerificationCode,
   },
   {
+    id: "TenantBrowseScreen.tsx",
+    path: "src/screens/TenantBrowseScreen.tsx",
+    label: "TenantBrowseScreen.tsx",
+    code: tenantBrowseCode,
+  },
+  {
+    id: "MyListingsScreen.tsx",
+    path: "src/screens/MyListingsScreen.tsx",
+    label: "MyListingsScreen.tsx",
+    code: myListingsCode,
+  },
+  {
+    id: "ListingWizardScreen.tsx",
+    path: "src/screens/ListingWizardScreen.tsx",
+    label: "ListingWizardScreen.tsx",
+    code: listingWizardCode,
+  },
+  {
+    id: "components/TenantDiscoveryMapWebView.tsx",
+    path: "src/components/TenantDiscoveryMapWebView.tsx",
+    label: "TenantDiscoveryMapWebView.tsx",
+    code: tenantDiscoveryMapWebViewCode,
+  },
+  {
+    id: "components/LeafletMapPickerWebView.tsx",
+    path: "src/components/LeafletMapPickerWebView.tsx",
+    label: "LeafletMapPickerWebView.tsx",
+    code: leafletMapWebViewCode,
+  },
+  {
     id: "config/firebase.ts",
     path: "src/config/firebase.ts",
     label: "config/firebase.ts",
@@ -85,6 +145,18 @@ export const EXPO_FILES: Array<{
     path: "src/services/authService.ts",
     label: "services/authService.ts",
     code: authServiceCode,
+  },
+  {
+    id: "services/propertyService.ts",
+    path: "src/services/propertyService.ts",
+    label: "services/propertyService.ts",
+    code: propertyServiceCode,
+  },
+  {
+    id: "services/locationService.ts",
+    path: "src/services/locationService.ts",
+    label: "services/locationService.ts",
+    code: locationServiceCode,
   },
   {
     id: "services/cloudinaryService.ts",
@@ -99,10 +171,52 @@ export const EXPO_FILES: Array<{
     code: documentPickerCode,
   },
   {
+    id: "hooks/useImageCompressor.ts",
+    path: "src/hooks/useImageCompressor.ts",
+    label: "hooks/useImageCompressor.ts",
+    code: imageCompressorCode,
+  },
+  {
+    id: "utils/tenantDiscovery.ts",
+    path: "src/utils/tenantDiscovery.ts",
+    label: "utils/tenantDiscovery.ts",
+    code: tenantDiscoveryUtilsCode,
+  },
+  {
     id: "types/auth.ts",
     path: "src/types/auth.ts",
     label: "types/auth.ts",
     code: authTypesCode,
+  },
+  {
+    id: "types/property.ts",
+    path: "src/types/property.ts",
+    label: "types/property.ts",
+    code: propertyTypesCode,
+  },
+  {
+    id: "firestore.rules",
+    path: "firestore.rules",
+    label: "firestore.rules",
+    code: firestoreRulesCode,
+  },
+  {
+    id: "firestore.sprint1.rules",
+    path: "firestore.sprint1.rules",
+    label: "firestore.sprint1.rules",
+    code: firestoreSprint1RulesCode,
+  },
+  {
+    id: "firestore.indexes.json",
+    path: "firestore.indexes.json",
+    label: "firestore.indexes.json",
+    code: firestoreIndexesCode,
+  },
+  {
+    id: "firebase-blueprint.json",
+    path: "firebase-blueprint.json",
+    label: "firebase-blueprint.json",
+    code: firebaseBlueprintCode,
   },
   {
     id: "package.json",
@@ -121,6 +235,12 @@ export const EXPO_FILES: Array<{
     path: "tailwind.config.js",
     label: "tailwind.config.js",
     code: tailwindConfigCode,
+  },
+  {
+    id: "metro.config.js",
+    path: "metro.config.js",
+    label: "metro.config.js",
+    code: metroConfigCode,
   },
 ];
 
@@ -163,9 +283,9 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
   };
 
   return (
-    <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden flex flex-col">
+    <div className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden flex flex-col">
       {/* File Tabs */}
-      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 pt-2.5 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+      <div className="border-b border-[#E6E4DD] bg-[#F7F6F2] px-3 pt-2.5 flex items-center gap-1.5 overflow-x-auto thin-scroll">
         {EXPO_FILES.map((file) => {
           const isActive = file.id === activeFile.id;
           return (
@@ -186,7 +306,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
       </div>
 
       {/* File Meta Bar */}
-      <div className="px-4 py-2.5 border-b border-[#E2E8F0] flex items-center justify-between gap-4 bg-white">
+      <div className="px-4 py-2.5 border-b border-[#E6E4DD] flex items-center justify-between gap-4 bg-white">
         <div className="flex items-center gap-2 min-w-0">
           <FileCode2 className="w-4 h-4 text-[#0F5132] shrink-0" />
           <span className="text-[12px] font-mono text-[#0F172A] truncate">
@@ -202,7 +322,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
           <button
             type="button"
             onClick={handleDownload}
-            className="h-9 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="h-9 px-3 rounded-lg border border-[#E6E4DD] bg-white hover:bg-[#F7F6F2] text-[#0F172A] text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-[#475569]" />
             <span>Download</span>
@@ -210,7 +330,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
           <button
             type="button"
             onClick={handleCopy}
-            className="h-9 px-3 rounded-lg bg-[#0F5132] hover:bg-[#0B3D26] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="h-9 px-3 rounded-lg bg-[#0F5132] hover:bg-[#093622] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             {copiedId === activeFile.id ? (
               <>

@@ -7,17 +7,19 @@ module.exports = {
       colors: {
         emerald: {
           forest: "#0F5132",
+          deep: "#093622",
           soft: "#E6F4EC",
         },
         amber: {
           warm: "#D97706",
           soft: "#FEF3C7",
         },
-        canvas: "#F8FAFC",
+        canvas: "#F7F6F2",
+        muted: "#F1EFEA",
         slate: {
           deep: "#0F172A",
           muted: "#475569",
-          border: "#E2E8F0",
+          border: "#E6E4DD",
           outline: "#94A3B8",
         },
         success: {

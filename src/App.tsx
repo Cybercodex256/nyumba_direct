@@ -1,13 +1,20 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import {
+  ArrowLeft,
+  Building2,
   Check,
   Cloud,
   Copy,
   Database,
+  Download,
   FileCode2,
+  Loader2,
   MessageSquare,
   RotateCcw,
   Shield,
+  ShieldAlert,
   Smartphone,
   WifiOff,
 } from "lucide-react";
@@ -16,15 +23,25 @@ import { WhatsAppOtpPreview } from "./components/mobile/WhatsAppOtpPreview";
 import { ProfileRolePreview } from "./components/mobile/ProfileRolePreview";
 import { LandlordVerificationPreview } from "./components/mobile/LandlordVerificationPreview";
 import { AdminVerificationPreview } from "./components/mobile/AdminVerificationPreview";
+import { MyListingsPreview } from "./components/mobile/MyListingsPreview";
+import { ListingWizardPreview } from "./components/mobile/ListingWizardPreview";
+import { TenantBrowsePreview } from "./components/mobile/TenantBrowsePreview";
 import {
   CodeInspectorPanel,
   EXPO_FILES,
   type ExpoFileId,
 } from "./components/CodeInspectorPanel";
-import { firebaseConfig } from "./config/firebase";
+import { firebaseConfig, getFirebaseServices } from "./config/firebase";
+import firestoreRulesCode from "../firestore.rules?raw";
+import firestoreSprint1RulesCode from "../firestore.sprint1.rules?raw";
 import {
   OTP_WORKER_BASE_URL,
   approveLiveVerification,
+  createLivePropertyListing,
+  fetchLiveActivePropertiesPage,
+  fetchLiveLandlordProperties,
+  fetchLiveUserProfile,
+  fetchLiveUserVerifications,
   fetchLiveVerifications,
   isCloudinaryConfigured,
   isFirebaseConfigured,
@@ -32,22 +49,61 @@ import {
   rejectLiveVerification,
   requestLiveWhatsAppOtp,
   signOutLiveUser,
+  softDeleteLivePropertyListing,
   submitLiveVerification,
+  toggleLivePropertyLifecycleStatus,
   updateLiveFullName,
+  updateLivePropertyListing,
   updateLiveRoleMode,
+  uploadLivePropertyPhotoToCloudinary,
   verifyLiveWhatsAppOtp,
 } from "./services/nyumbaServices";
+import {
+  DISCOVERY_PAGE_SIZE,
+  isActivePublicListing,
+} from "./utils/tenantDiscovery";
 import type {
   ActiveRoleMode,
   LandlordVerificationPayload,
   LandlordVerificationRecord,
   QaFaultMode,
-  Sprint1ScreenId,
   UserProfile,
   VerificationStatus,
 } from "./types/sprint1";
+import {
+  isWithinUgandaBounds,
+  type AppScreenId,
+  type PropertyListing,
+  type PropertyMediaItem,
+  type PropertyPhotoDraft,
+  type PropertyStatus,
+  type PropertyWizardInput,
+} from "./types/sprint2";
 
-const STORAGE_KEY = "nyumba_direct_sprint1_state_v2";
+const STORAGE_KEY = "nyumba_direct_sprint2_state_v1";
+const BACKEND_MODE_KEY = "nyumba_direct_backend_mode_v1";
+const SANDBOX_SIGNED_IN_KEY = "nyumba_direct_sandbox_signed_in_v1";
+
+const DEFAULT_NTINDA_MEDIA: PropertyMediaItem[] = [
+  {
+    url: "/src/assets/images/kampala_living_room_1796725280936.jpg",
+    publicId: "nyumba-direct/properties/prop_ntinda_101/photo_1",
+    width: 1280,
+    height: 960,
+  },
+  {
+    url: "/src/assets/images/kampala_kitchen_interior_1796725281339.jpg",
+    publicId: "nyumba-direct/properties/prop_ntinda_101/photo_2",
+    width: 1280,
+    height: 960,
+  },
+  {
+    url: "/src/assets/images/kampala_compound_gate_1796725283333.jpg",
+    publicId: "nyumba-direct/properties/prop_ntinda_101/photo_3",
+    width: 1280,
+    height: 960,
+  },
+];
 
 const INITIAL_VERIFICATIONS: LandlordVerificationRecord[] = [
   {
@@ -74,32 +130,397 @@ const INITIAL_VERIFICATIONS: LandlordVerificationRecord[] = [
   },
 ];
 
+const FOREIGN_PROPERTY_SEED: PropertyListing = {
+  id: "prop_other_landlord_999",
+  landlordId: "usr_other_landlord",
+  title: "Single Room Muzigo in Kisaasi",
+  description:
+    "Clean tiled single room near Kisaasi roundabout with shared Yaka meter, NWSC water tap, and gated compound.",
+  category: "muzigo_single_room",
+  priceUgx: 350000,
+  billingCycle: "monthly",
+  utilities: ["shared_yaka", "nwsc_water"],
+  securityFeatures: ["gate"],
+  location: {
+    latitude: 0.3712,
+    longitude: 32.6011,
+    parishZone: "Kisaasi",
+    district: "Kampala",
+  },
+  media: [
+    {
+      url: "/src/assets/images/kampala_apartment_exterior_1796725280832.jpg",
+      publicId: "nyumba-direct/properties/prop_other_999/photo_1",
+      width: 1280,
+      height: 720,
+    },
+    {
+      url: "/src/assets/images/kampala_living_room_1796725280936.jpg",
+      publicId: "nyumba-direct/properties/prop_other_999/photo_2",
+      width: 1280,
+      height: 960,
+    },
+    {
+      url: "/src/assets/images/kampala_compound_gate_1796725283333.jpg",
+      publicId: "nyumba-direct/properties/prop_other_999/photo_3",
+      width: 1280,
+      height: 960,
+    },
+  ],
+  status: "active",
+  isDeleted: false,
+  reportCount: 0,
+  bedrooms: 1,
+  createdAt: "2026-12-07T09:00:00Z",
+  updatedAt: "2026-12-07T09:00:00Z",
+};
+
+const SPRINT3_DISCOVERY_SEEDS: PropertyListing[] = [
+  {
+    id: "prop_kira_202",
+    landlordId: "usr_sarah_namukasa",
+    title: "3-Bedroom Standalone Family House in Kira",
+    description:
+      "Spacious gated family residence off Kira-Najjera Road with paved compound, independent Yaka, rainwater tank, and 24/7 askari.",
+    category: "standalone_house",
+    priceUgx: 1850000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water", "water_tank"],
+    securityFeatures: ["gate", "askari", "perimeter_wall"],
+    location: {
+      latitude: 0.3982,
+      longitude: 32.6391,
+      parishZone: "Kira",
+      district: "Wakiso",
+    },
+    media: [
+      {
+        url: "/src/assets/images/kampala_compound_gate_1796725283333.jpg",
+        publicId: "nyumba-direct/properties/prop_kira_202/photo_1",
+        width: 1280,
+        height: 960,
+      },
+      {
+        url: "/src/assets/images/kampala_living_room_1796725280936.jpg",
+        publicId: "nyumba-direct/properties/prop_kira_202/photo_2",
+        width: 1280,
+        height: 960,
+      },
+      {
+        url: "/src/assets/images/kampala_kitchen_interior_1796725281339.jpg",
+        publicId: "nyumba-direct/properties/prop_kira_202/photo_3",
+        width: 1280,
+        height: 960,
+      },
+    ],
+    status: "active",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 3,
+    createdAt: "2026-12-07T11:30:00Z",
+    updatedAt: "2026-12-07T11:30:00Z",
+  },
+  {
+    id: "prop_mukono_303",
+    landlordId: "usr_grace_okello",
+    title: "Self-Contained Student Hostel Suite in Ntawo",
+    description:
+      "Five minutes from UCU Mukono main gate. Quiet study balcony, independent Yaka meter, NWSC water, and lockable steel gate.",
+    category: "hostel",
+    priceUgx: 780000,
+    billingCycle: "semester",
+    utilities: ["independent_yaka", "nwsc_water"],
+    securityFeatures: ["gate", "askari", "perimeter_wall"],
+    location: {
+      latitude: 0.3568,
+      longitude: 32.7429,
+      parishZone: "Ntawo",
+      district: "Mukono",
+    },
+    media: [
+      {
+        url: "/src/assets/images/kampala_apartment_exterior_1796725280832.jpg",
+        publicId: "nyumba-direct/properties/prop_mukono_303/photo_1",
+        width: 1280,
+        height: 720,
+      },
+      {
+        url: "/src/assets/images/kampala_kitchen_interior_1796725281339.jpg",
+        publicId: "nyumba-direct/properties/prop_mukono_303/photo_2",
+        width: 1280,
+        height: 960,
+      },
+      {
+        url: "/src/assets/images/kampala_living_room_1796725280936.jpg",
+        publicId: "nyumba-direct/properties/prop_mukono_303/photo_3",
+        width: 1280,
+        height: 960,
+      },
+    ],
+    status: "active",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 1,
+    createdAt: "2026-12-07T12:15:00Z",
+    updatedAt: "2026-12-07T12:15:00Z",
+  },
+  {
+    id: "prop_entebbe_404",
+    landlordId: "usr_peter_ssemakula",
+    title: "1-Bedroom Lake Breeze Apartment in Bugonga",
+    description:
+      "Bright modern kitchen with granite counter, 10 minutes to Entebbe Airport, independent Yaka, NWSC water, and night askari.",
+    category: "apartment",
+    priceUgx: 1150000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water", "water_tank"],
+    securityFeatures: ["gate", "askari", "perimeter_wall"],
+    location: {
+      latitude: 0.0564,
+      longitude: 32.4755,
+      parishZone: "Bugonga",
+      district: "Entebbe",
+    },
+    media: [
+      {
+        url: "/src/assets/images/kampala_kitchen_interior_1796725281339.jpg",
+        publicId: "nyumba-direct/properties/prop_entebbe_404/photo_1",
+        width: 1280,
+        height: 960,
+      },
+      {
+        url: "/src/assets/images/kampala_living_room_1796725280936.jpg",
+        publicId: "nyumba-direct/properties/prop_entebbe_404/photo_2",
+        width: 1280,
+        height: 960,
+      },
+      {
+        url: "/src/assets/images/kampala_apartment_exterior_1796725280832.jpg",
+        publicId: "nyumba-direct/properties/prop_entebbe_404/photo_3",
+        width: 1280,
+        height: 720,
+      },
+    ],
+    status: "active",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 1,
+    createdAt: "2026-12-07T13:00:00Z",
+    updatedAt: "2026-12-07T13:00:00Z",
+  },
+  {
+    id: "prop_kololo_505",
+    landlordId: "usr_grace_okello",
+    title: "3-Bedroom Terrace Apartment in Kololo",
+    description:
+      "Quiet cul-de-sac off Acacia Avenue with independent Yaka meter, NWSC water, backup tank, and 24/7 compound guard.",
+    category: "apartment",
+    priceUgx: 2400000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water", "water_tank"],
+    securityFeatures: ["gate", "askari", "perimeter_wall"],
+    location: {
+      latitude: 0.3304,
+      longitude: 32.5892,
+      parishZone: "Kololo",
+      district: "Kampala",
+    },
+    media: DEFAULT_NTINDA_MEDIA,
+    status: "active",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 3,
+    createdAt: "2026-12-07T14:00:00Z",
+    updatedAt: "2026-12-07T14:00:00Z",
+  },
+  FOREIGN_PROPERTY_SEED,
+  // Status Isolation QA seeds: must NEVER appear in Tenant Discovery feed/map
+  {
+    id: "prop_pending_qa_801",
+    landlordId: "usr_edwin_256",
+    title: "2-Bedroom Garden Unit in Bukoto (Pending Review)",
+    description:
+      "QA status-isolation record: pending_review listings must stay hidden from Tenant Discovery.",
+    category: "apartment",
+    priceUgx: 1100000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water"],
+    securityFeatures: ["gate"],
+    location: {
+      latitude: 0.3491,
+      longitude: 32.5974,
+      parishZone: "Bukoto",
+      district: "Kampala",
+    },
+    media: DEFAULT_NTINDA_MEDIA,
+    status: "pending_review",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 2,
+    createdAt: "2026-12-07T08:10:00Z",
+    updatedAt: "2026-12-07T08:10:00Z",
+  },
+  {
+    id: "prop_rented_qa_802",
+    landlordId: "usr_edwin_256",
+    title: "1-Bedroom Annex in Najjera (Already Rented)",
+    description:
+      "QA status-isolation record: rented listings must stay hidden from Tenant Discovery.",
+    category: "apartment",
+    priceUgx: 650000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water"],
+    securityFeatures: ["gate"],
+    location: {
+      latitude: 0.3831,
+      longitude: 32.6251,
+      parishZone: "Najjera",
+      district: "Wakiso",
+    },
+    media: DEFAULT_NTINDA_MEDIA,
+    status: "rented",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 1,
+    createdAt: "2026-12-07T08:20:00Z",
+    updatedAt: "2026-12-07T08:20:00Z",
+  },
+  {
+    id: "prop_rejected_qa_803",
+    landlordId: "usr_sarah_namukasa",
+    title: "2-Bedroom Flat in Nansana (Rejected)",
+    description:
+      "QA status-isolation record: rejected listings must stay hidden from Tenant Discovery.",
+    category: "apartment",
+    priceUgx: 600000,
+    billingCycle: "monthly",
+    utilities: ["shared_yaka", "nwsc_water"],
+    securityFeatures: ["gate"],
+    location: {
+      latitude: 0.3638,
+      longitude: 32.5284,
+      parishZone: "Nansana",
+      district: "Wakiso",
+    },
+    media: DEFAULT_NTINDA_MEDIA,
+    status: "rejected",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 2,
+    createdAt: "2026-12-07T08:30:00Z",
+    updatedAt: "2026-12-07T08:30:00Z",
+  },
+];
+
+const INITIAL_PROPERTIES: PropertyListing[] = [
+  {
+    id: "prop_ntinda_101",
+    landlordId: "usr_edwin_256",
+    title: "2-Bedroom Self-Contained Flat in Ntinda",
+    description:
+      "Tarmac access off Kiwatule Road, independent Yaka meter, NWSC water with backup tank, and lockable compound gate.",
+    category: "apartment",
+    priceUgx: 950000,
+    billingCycle: "monthly",
+    utilities: ["independent_yaka", "nwsc_water", "water_tank"],
+    securityFeatures: ["gate", "perimeter_wall"],
+    location: {
+      latitude: 0.3547,
+      longitude: 32.6134,
+      parishZone: "Ntinda",
+      district: "Kampala",
+    },
+    media: DEFAULT_NTINDA_MEDIA,
+    status: "active",
+    isDeleted: false,
+    reportCount: 0,
+    bedrooms: 2,
+    createdAt: "2026-12-07T10:00:00Z",
+    updatedAt: "2026-12-07T10:00:00Z",
+  },
+  ...SPRINT3_DISCOVERY_SEEDS,
+];
+
 const DEFAULT_USER: UserProfile = {
   uid: "usr_edwin_256",
   phoneNumber: "+256770123456",
   fullName: "Kamugisha Edwin",
   isTenant: true,
-  isLandlord: false,
+  isLandlord: true,
   isAdmin: true,
   isPhoneVerified: true,
-  activeMode: "tenant",
+  activeMode: "landlord",
   createdAt: "2026-12-07T08:00:00Z",
   updatedAt: "2026-12-07T08:00:00Z",
 };
 
-const SCREEN_TO_FILE: Record<Sprint1ScreenId, ExpoFileId> = {
+const UNAUTHENTICATED_LIVE_USER: UserProfile = {
+  uid: "",
+  phoneNumber: "Not signed in",
+  fullName: "Guest (Sign in via OTP)",
+  isTenant: true,
+  isLandlord: false,
+  isAdmin: false,
+  isPhoneVerified: false,
+  activeMode: "tenant",
+  createdAt: "",
+  updatedAt: "",
+};
+
+const SCREEN_TO_FILE: Record<AppScreenId, ExpoFileId> = {
   phone_login: "PhoneLoginScreen.tsx",
   whatsapp_otp: "WhatsAppOtpScreen.tsx",
   profile_roles: "ProfileRoleScreen.tsx",
   landlord_verification: "LandlordVerificationScreen.tsx",
   admin_queue: "AdminVerificationScreen.tsx",
+  tenant_browse: "TenantBrowseScreen.tsx",
+  my_listings: "MyListingsScreen.tsx",
+  listing_wizard: "ListingWizardScreen.tsx",
 };
 
 export default function App() {
-  const [activeScreen, setActiveScreen] = useState<Sprint1ScreenId>("phone_login");
-  const [rightTab, setRightTab] = useState<"code" | "state" | "architecture">("code");
-  const [selectedFileId, setSelectedFileId] = useState<ExpoFileId>("PhoneLoginScreen.tsx");
-  const [backendMode, setBackendMode] = useState<"sandbox" | "live">("sandbox");
+  const [backendMode, setBackendMode] = useState<"sandbox" | "live">(() => {
+    try {
+      const saved = localStorage.getItem(BACKEND_MODE_KEY);
+      if (saved === "live" || saved === "sandbox") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "sandbox";
+  });
+
+  const [sandboxSignedIn, setSandboxSignedIn] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SANDBOX_SIGNED_IN_KEY);
+      if (saved === "false") return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
+
+  const [activeScreen, setActiveScreen] = useState<AppScreenId>(() => {
+    try {
+      const mode = localStorage.getItem(BACKEND_MODE_KEY);
+      const signedIn = localStorage.getItem(SANDBOX_SIGNED_IN_KEY);
+      if (mode === "sandbox" && signedIn === "false") {
+        return "phone_login";
+      }
+    } catch {
+      // ignore
+    }
+    return "profile_roles";
+  });
+
+  const [isAuthInitializing, setIsAuthInitializing] = useState<boolean>(() =>
+    isFirebaseConfigured()
+  );
+
+  const [rightTab, setRightTab] = useState<"code" | "state" | "architecture">(
+    "code"
+  );
+  const [selectedFileId, setSelectedFileId] =
+    useState<ExpoFileId>("ProfileRoleScreen.tsx");
 
   // Auth & OTP states
   const [pendingPhone, setPendingPhone] = useState<string>("+256770123456");
@@ -114,8 +535,9 @@ export default function App() {
 
   // QA Fault Simulator
   const [faultMode, setFaultMode] = useState<QaFaultMode>("none");
+  const [simulateSlowPhotoFail, setSimulateSlowPhotoFail] = useState(false);
 
-  const [user, setUser] = useState<UserProfile>(() => {
+  const [sandboxUser, setSandboxUser] = useState<UserProfile>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -128,7 +550,9 @@ export default function App() {
     return DEFAULT_USER;
   });
 
-  const [verifications, setVerifications] = useState<LandlordVerificationRecord[]>(() => {
+  const [sandboxVerifications, setSandboxVerifications] = useState<
+    LandlordVerificationRecord[]
+  >(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -141,29 +565,303 @@ export default function App() {
     return INITIAL_VERIFICATIONS;
   });
 
+  const [sandboxProperties, setSandboxProperties] = useState<PropertyListing[]>(
+    () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed?.properties)) {
+            const migrated = (parsed.properties as PropertyListing[]).map(
+              (prop) => {
+                if (
+                  prop.id === "prop_ntinda_101" &&
+                  prop.media?.some((m) =>
+                    m.url.startsWith("data:image/svg+xml")
+                  )
+                ) {
+                  return { ...prop, media: DEFAULT_NTINDA_MEDIA, bedrooms: 2 };
+                }
+                return prop;
+              }
+            );
+            const existingIds = new Set(migrated.map((p) => p.id));
+            const missingSeeds = SPRINT3_DISCOVERY_SEEDS.filter(
+              (seed) => !existingIds.has(seed.id)
+            );
+            return [...migrated, ...missingSeeds];
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return INITIAL_PROPERTIES;
+    }
+  );
+
+  // Isolated Live Render + Firebase state (never seeded with Sandbox mock records)
+  const [liveUser, setLiveUser] = useState<UserProfile | null>(null);
+  const [liveVerifications, setLiveVerifications] = useState<
+    LandlordVerificationRecord[]
+  >([]);
+  const [liveProperties, setLiveProperties] = useState<PropertyListing[]>([]);
+  const [liveBrowseProperties, setLiveBrowseProperties] = useState<
+    PropertyListing[]
+  >([]);
+  const [liveBrowseCursor, setLiveBrowseCursor] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreLiveBrowse, setHasMoreLiveBrowse] = useState(false);
+  const [isLoadingLiveBrowse, setIsLoadingLiveBrowse] = useState(false);
+  const [isLoadingMoreLiveBrowse, setIsLoadingMoreLiveBrowse] = useState(false);
+  const [liveBrowseError, setLiveBrowseError] = useState<string | null>(null);
+  const hydratingOtpRef = useRef(false);
+
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
   const [isSavingName, setIsSavingName] = useState(false);
   const [isSubmittingKyc, setIsSubmittingKyc] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
-  const [processingAdminId, setProcessingAdminId] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [processingAdminId, setProcessingAdminId] = useState<string | null>(
+    null
+  );
+
+  // Sprint 2 Listing state
+  const [editingListing, setEditingListing] = useState<PropertyListing | null>(
+    null
+  );
+  const [isSubmittingListing, setIsSubmittingListing] = useState(false);
+  const [processingPropertyId, setProcessingPropertyId] = useState<
+    string | null
+  >(null);
+  const [listingActionError, setListingActionError] = useState<string | null>(
+    null
+  );
+  const [liveAuthUid, setLiveAuthUid] = useState<string | null>(null);
+  const [liveModeNotice, setLiveModeNotice] = useState<string | null>(null);
+  const [rulesCopied, setRulesCopied] = useState(false);
+  const [rulesScope, setRulesScope] = useState<"sprint1" | "all">("all");
+
   const [headerCopied, setHeaderCopied] = useState(false);
+
+  const isLiveMode = backendMode === "live";
+  const user = isLiveMode ? (liveUser ?? UNAUTHENTICATED_LIVE_USER) : sandboxUser;
+  const verifications = isLiveMode ? liveVerifications : sandboxVerifications;
+  const properties = isLiveMode ? liveProperties : sandboxProperties;
+
+  const hydrateLiveSession = useCallback(async (uid: string) => {
+    try {
+      const profile = await fetchLiveUserProfile(uid);
+      if (!profile) {
+        setLiveUser(null);
+        setLiveVerifications([]);
+        setLiveProperties([]);
+        setLiveModeNotice(
+          "Signed in to Firebase Auth without a Firestore user profile. Complete WhatsApp OTP login to create users/" +
+            uid +
+            "."
+        );
+        return;
+      }
+
+      setLiveUser(profile);
+      setLiveModeNotice(null);
+
+      const [vers, props, firstActivePage] = await Promise.all([
+        profile.isAdmin
+          ? fetchLiveVerifications().catch(() => [])
+          : fetchLiveUserVerifications(profile.uid).catch(() => []),
+        profile.isLandlord
+          ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
+          : Promise.resolve([]),
+        fetchLiveActivePropertiesPage({ pageSize: DISCOVERY_PAGE_SIZE }).catch(
+          () => ({
+            items: [],
+            lastDoc: null,
+            hasMore: false,
+            usedFallbackIndex: false,
+          })
+        ),
+      ]);
+
+      setLiveVerifications(vers);
+      setLiveProperties(props);
+      setLiveBrowseProperties(firstActivePage.items);
+      setLiveBrowseCursor(firstActivePage.lastDoc);
+      setHasMoreLiveBrowse(firstActivePage.hasMore);
+    } catch (err) {
+      setLiveModeNotice(
+        err instanceof Error
+          ? err.message
+          : "Could not sync live Firestore profile."
+      );
+    }
+  }, []);
+
+  const refreshLiveBrowseProperties = useCallback(async () => {
+    if (!isFirebaseConfigured()) return;
+    setLiveBrowseError(null);
+    setIsLoadingLiveBrowse(true);
+    try {
+      const page = await fetchLiveActivePropertiesPage({
+        pageSize: DISCOVERY_PAGE_SIZE,
+      });
+      setLiveBrowseProperties(page.items);
+      setLiveBrowseCursor(page.lastDoc);
+      setHasMoreLiveBrowse(page.hasMore);
+    } catch (err) {
+      setLiveBrowseError(
+        err instanceof Error
+          ? err.message
+          : "Could not load active properties from Firestore."
+      );
+    } finally {
+      setIsLoadingLiveBrowse(false);
+    }
+  }, []);
+
+  const loadMoreLiveBrowseProperties = useCallback(async () => {
+    if (
+      !isFirebaseConfigured() ||
+      !hasMoreLiveBrowse ||
+      !liveBrowseCursor ||
+      isLoadingMoreLiveBrowse
+    ) {
+      return;
+    }
+    setIsLoadingMoreLiveBrowse(true);
+    try {
+      const page = await fetchLiveActivePropertiesPage({
+        pageSize: DISCOVERY_PAGE_SIZE,
+        cursor: liveBrowseCursor,
+      });
+      setLiveBrowseProperties((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const appended = page.items.filter((item) => !seen.has(item.id));
+        return [...prev, ...appended];
+      });
+      setLiveBrowseCursor(page.lastDoc);
+      setHasMoreLiveBrowse(page.hasMore);
+    } catch (err) {
+      setLiveBrowseError(
+        err instanceof Error
+          ? err.message
+          : "Could not load next batch from Firestore."
+      );
+    } finally {
+      setIsLoadingMoreLiveBrowse(false);
+    }
+  }, [hasMoreLiveBrowse, liveBrowseCursor, isLoadingMoreLiveBrowse]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ user, verifications }));
+      localStorage.setItem(BACKEND_MODE_KEY, backendMode);
     } catch {
       // ignore
     }
-  }, [user, verifications]);
+  }, [backendMode]);
 
-  const userVerification = verifications.find((v) => v.userId === user.uid) ?? null;
+  useEffect(() => {
+    try {
+      localStorage.setItem(SANDBOX_SIGNED_IN_KEY, String(sandboxSignedIn));
+    } catch {
+      // ignore
+    }
+  }, [sandboxSignedIn]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured()) {
+      setIsAuthInitializing(false);
+      return;
+    }
+    let active = true;
+    try {
+      const { auth } = getFirebaseServices();
+      void auth
+        .authStateReady()
+        .catch(() => {})
+        .finally(() => {
+          if (active) setIsAuthInitializing(false);
+        });
+
+      const unsub = onAuthStateChanged(auth, (fbUser) => {
+        const nextUid = fbUser?.uid ?? null;
+        setLiveAuthUid(nextUid);
+        if (!nextUid) {
+          setLiveUser(null);
+          setLiveVerifications([]);
+          setLiveProperties([]);
+        }
+      });
+      return () => {
+        active = false;
+        unsub();
+      };
+    } catch {
+      setIsAuthInitializing(false);
+      return undefined;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLiveMode || isAuthInitializing) return;
+    if (!liveAuthUid) {
+      if (activeScreen !== "whatsapp_otp") {
+        setActiveScreen("phone_login");
+        setSelectedFileId(SCREEN_TO_FILE.phone_login);
+      }
+      return;
+    }
+    if (hydratingOtpRef.current) return;
+    if (activeScreen === "phone_login") {
+      setActiveScreen("profile_roles");
+      setSelectedFileId(SCREEN_TO_FILE.profile_roles);
+    }
+    if (liveUser?.uid !== liveAuthUid) {
+      void hydrateLiveSession(liveAuthUid);
+    }
+  }, [
+    isLiveMode,
+    isAuthInitializing,
+    liveAuthUid,
+    liveUser?.uid,
+    activeScreen,
+    hydrateLiveSession,
+  ]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          user: sandboxUser,
+          verifications: sandboxVerifications,
+          properties: sandboxProperties,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [sandboxUser, sandboxVerifications, sandboxProperties]);
+
+  const userVerification =
+    verifications.find((v) => v.userId === user.uid) ?? null;
   const userVerificationStatus: VerificationStatus = user.isLandlord
     ? "approved"
     : userVerification?.status ?? "unverified";
 
-  const navigateScreen = (screen: Sprint1ScreenId) => {
+  const myVisibleProperties = properties.filter(
+    (p) => p.landlordId === user.uid && !p.isDeleted
+  );
+  const browseRentals = (
+    isLiveMode ? liveBrowseProperties : sandboxProperties
+  ).filter(isActivePublicListing);
+
+  const navigateScreen = (screen: AppScreenId) => {
     setActiveScreen(screen);
     setSelectedFileId(SCREEN_TO_FILE[screen]);
+    if (screen === "tenant_browse" && isLiveMode) {
+      void refreshLiveBrowseProperties();
+    }
   };
 
   // US-101: Request WhatsApp OTP
@@ -225,16 +923,48 @@ export default function App() {
     setIsVerifyingOtp(true);
 
     if (backendMode === "live") {
+      hydratingOtpRef.current = true;
       try {
         const profile = await verifyLiveWhatsAppOtp(pendingPhone, otpCode);
-        setUser(profile);
+        setLiveUser(profile);
+        setLiveModeNotice(null);
+        setAdminError(null);
+        setListingActionError(null);
+
+        const [liveVers, liveProps, firstActivePage] = await Promise.all([
+          profile.isAdmin
+            ? fetchLiveVerifications().catch(() => [])
+            : fetchLiveUserVerifications(profile.uid).catch(() => []),
+          profile.isLandlord
+            ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
+            : Promise.resolve([]),
+          fetchLiveActivePropertiesPage({ pageSize: DISCOVERY_PAGE_SIZE }).catch(
+            () => ({
+              items: [],
+              lastDoc: null,
+              hasMore: false,
+              usedFallbackIndex: false,
+            })
+          ),
+        ]);
+
+        setLiveVerifications(liveVers);
+        setLiveProperties(liveProps);
+        setLiveBrowseProperties(firstActivePage.items);
+        setLiveBrowseCursor(firstActivePage.lastDoc);
+        setHasMoreLiveBrowse(firstActivePage.hasMore);
         setIsVerifyingOtp(false);
         navigateScreen("profile_roles");
       } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to verify OTP.";
         setIsVerifyingOtp(false);
-        setOtpError(
-          err instanceof Error ? err.message : "Failed to verify OTP."
-        );
+        setOtpError(msg);
+        if (msg.toLowerCase().includes("firestore")) {
+          setLiveModeNotice(msg);
+        }
+      } finally {
+        hydratingOtpRef.current = false;
       }
       return;
     }
@@ -249,30 +979,37 @@ export default function App() {
 
     if (faultMode === "expired_otp") {
       setIsVerifyingOtp(false);
-      setOtpError("This code has expired. Tap Resend WhatsApp code to get a new one.");
+      setOtpError(
+        "This code has expired. Tap Resend WhatsApp code to get a new one."
+      );
       return;
     }
 
     if (otpAttemptsLeft <= 1 && otpCode !== generatedOtp) {
       setIsVerifyingOtp(false);
       setOtpAttemptsLeft(0);
-      setOtpError("Maximum verification attempts exceeded. Please request a new code.");
+      setOtpError(
+        "Maximum verification attempts exceeded. Please request a new code."
+      );
       return;
     }
 
     if (otpCode !== generatedOtp) {
       setIsVerifyingOtp(false);
       setOtpAttemptsLeft((prev) => Math.max(0, prev - 1));
-      setOtpError("Incorrect 6-digit WhatsApp code. Check your messages and try again.");
+      setOtpError(
+        "Incorrect 6-digit WhatsApp code. Check your messages and try again."
+      );
       return;
     }
 
-    setUser((prev) => ({
+    setSandboxUser((prev) => ({
       ...prev,
       phoneNumber: pendingPhone,
       isPhoneVerified: true,
       updatedAt: new Date().toISOString(),
     }));
+    setSandboxSignedIn(true);
     setIsVerifyingOtp(false);
     setOtpToastVisible(false);
     navigateScreen("profile_roles");
@@ -308,18 +1045,28 @@ export default function App() {
   const handleSwitchMode = async (mode: ActiveRoleMode) => {
     if (mode === user.activeMode) return;
     setIsSwitchingRole(true);
+    setLiveModeNotice(null);
 
     if (backendMode === "live") {
       try {
         await updateLiveRoleMode(user.uid, mode);
-      } catch {
-        // fallback state update if offline
+        setLiveUser((prev) =>
+          prev
+            ? { ...prev, activeMode: mode, updatedAt: new Date().toISOString() }
+            : prev
+        );
+      } catch (err) {
+        setLiveModeNotice(
+          err instanceof Error ? err.message : "Could not sync role mode."
+        );
+      } finally {
+        setIsSwitchingRole(false);
       }
-    } else {
-      await new Promise((r) => setTimeout(r, 250));
+      return;
     }
 
-    setUser((prev) => ({
+    await new Promise((r) => setTimeout(r, 250));
+    setSandboxUser((prev) => ({
       ...prev,
       activeMode: mode,
       updatedAt: new Date().toISOString(),
@@ -329,16 +1076,27 @@ export default function App() {
 
   const handleUpdateName = async (fullName: string) => {
     setIsSavingName(true);
+    setLiveModeNotice(null);
     if (backendMode === "live") {
       try {
         await updateLiveFullName(user.uid, fullName);
-      } catch {
-        // ignore
+        setLiveUser((prev) =>
+          prev
+            ? { ...prev, fullName, updatedAt: new Date().toISOString() }
+            : prev
+        );
+      } catch (err) {
+        setLiveModeNotice(
+          err instanceof Error ? err.message : "Could not update name."
+        );
+      } finally {
+        setIsSavingName(false);
       }
-    } else {
-      await new Promise((r) => setTimeout(r, 250));
+      return;
     }
-    setUser((prev) => ({
+
+    await new Promise((r) => setTimeout(r, 250));
+    setSandboxUser((prev) => ({
       ...prev,
       fullName,
       updatedAt: new Date().toISOString(),
@@ -347,7 +1105,9 @@ export default function App() {
   };
 
   // US-103: Landlord Verification Submission (Cloudinary + Firestore)
-  const handleSubmitVerification = async (payload: LandlordVerificationPayload) => {
+  const handleSubmitVerification = async (
+    payload: LandlordVerificationPayload
+  ) => {
     setKycError(null);
     setIsSubmittingKyc(true);
 
@@ -358,7 +1118,7 @@ export default function App() {
           user.fullName,
           user.phoneNumber
         );
-        setVerifications((prev) => [
+        setLiveVerifications((prev) => [
           record,
           ...prev.filter((item) => item.userId !== payload.userId),
         ]);
@@ -379,7 +1139,9 @@ export default function App() {
 
     if (faultMode === "offline") {
       setIsSubmittingKyc(false);
-      setKycError("Upload failed while offline. Your selected files are preserved—try again.");
+      setKycError(
+        "Upload failed while offline. Your selected files are preserved—try again."
+      );
       return;
     }
 
@@ -408,7 +1170,7 @@ export default function App() {
       reviewedAt: null,
     };
 
-    setVerifications((prev) => [
+    setSandboxVerifications((prev) => [
       newRecord,
       ...prev.filter((item) => item.userId !== payload.userId),
     ]);
@@ -417,22 +1179,53 @@ export default function App() {
   };
 
   // US-103: Admin Review Approve / Reject
-  const handleApproveVerification = async (verificationId: string, userId: string) => {
+  const handleApproveVerification = async (
+    verificationId: string,
+    userId: string
+  ) => {
+    setAdminError(null);
     setProcessingAdminId(verificationId);
 
     if (backendMode === "live") {
+      if (!liveAuthUid || !liveUser) {
+        setAdminError("Sign in via WhatsApp OTP in Live mode first.");
+        setProcessingAdminId(null);
+        return;
+      }
+      if (!liveUser.isAdmin) {
+        const msg = `Admin permissions required in Firestore (users/${liveUser.uid}.isAdmin == true) to approve verifications.`;
+        setAdminError(msg);
+        setLiveModeNotice(msg);
+        setProcessingAdminId(null);
+        return;
+      }
       try {
         await approveLiveVerification(verificationId, userId);
         const refreshed = await fetchLiveVerifications();
-        setVerifications(refreshed);
-      } catch {
-        // fallback to local update
+        setLiveVerifications(refreshed);
+        if (userId === liveUser.uid) {
+          setLiveUser((prev) =>
+            prev
+              ? { ...prev, isLandlord: true, updatedAt: new Date().toISOString() }
+              : prev
+          );
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not approve verification in Firestore.";
+        setAdminError(msg);
+        setLiveModeNotice(msg);
+      } finally {
+        setProcessingAdminId(null);
       }
-    } else {
-      await new Promise((r) => setTimeout(r, 450));
+      return;
     }
 
-    setVerifications((prev) =>
+    await new Promise((r) => setTimeout(r, 450));
+
+    setSandboxVerifications((prev) =>
       prev.map((item) =>
         item.id === verificationId
           ? {
@@ -445,8 +1238,8 @@ export default function App() {
       )
     );
 
-    if (userId === user.uid) {
-      setUser((prev) => ({
+    if (userId === sandboxUser.uid) {
+      setSandboxUser((prev) => ({
         ...prev,
         isLandlord: true,
         updatedAt: new Date().toISOString(),
@@ -461,19 +1254,49 @@ export default function App() {
     userId: string,
     reason: string
   ) => {
+    setAdminError(null);
     setProcessingAdminId(verificationId);
 
     if (backendMode === "live") {
+      if (!liveAuthUid || !liveUser) {
+        setAdminError("Sign in via WhatsApp OTP in Live mode first.");
+        setProcessingAdminId(null);
+        return;
+      }
+      if (!liveUser.isAdmin) {
+        const msg = `Admin permissions required in Firestore (users/${liveUser.uid}.isAdmin == true) to reject verifications.`;
+        setAdminError(msg);
+        setLiveModeNotice(msg);
+        setProcessingAdminId(null);
+        return;
+      }
       try {
         await rejectLiveVerification(verificationId, userId, reason);
-      } catch {
-        // fallback
+        const refreshed = await fetchLiveVerifications();
+        setLiveVerifications(refreshed);
+        if (userId === liveUser.uid) {
+          setLiveUser((prev) =>
+            prev
+              ? { ...prev, isLandlord: false, updatedAt: new Date().toISOString() }
+              : prev
+          );
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not reject verification in Firestore.";
+        setAdminError(msg);
+        setLiveModeNotice(msg);
+      } finally {
+        setProcessingAdminId(null);
       }
-    } else {
-      await new Promise((r) => setTimeout(r, 450));
+      return;
     }
 
-    setVerifications((prev) =>
+    await new Promise((r) => setTimeout(r, 450));
+
+    setSandboxVerifications((prev) =>
       prev.map((item) =>
         item.id === verificationId
           ? {
@@ -486,8 +1309,8 @@ export default function App() {
       )
     );
 
-    if (userId === user.uid) {
-      setUser((prev) => ({
+    if (userId === sandboxUser.uid) {
+      setSandboxUser((prev) => ({
         ...prev,
         isLandlord: false,
         updatedAt: new Date().toISOString(),
@@ -497,27 +1320,264 @@ export default function App() {
     setProcessingAdminId(null);
   };
 
+  // Sprint 2: Single Photo Upload (Cloudinary or Sandbox with Slow Network Fault)
+  const handleUploadSinglePropertyPhoto = async (
+    photo: PropertyPhotoDraft,
+    propertyKey: string,
+    index: number
+  ): Promise<PropertyMediaItem> => {
+    if (backendMode === "live") {
+      return uploadLivePropertyPhotoToCloudinary(photo, propertyKey, index);
+    }
+
+    await new Promise((r) => setTimeout(r, 260));
+
+    if (faultMode === "offline") {
+      throw new Error("Offline: could not upload compressed JPEG.");
+    }
+
+    if (simulateSlowPhotoFail && index === 1) {
+      setSimulateSlowPhotoFail(false);
+      throw new Error("Simulated 3G timeout on Photo 2. Tap Retry to resume.");
+    }
+
+    return {
+      url: photo.uri,
+      publicId: `nyumba-direct/properties/${propertyKey}/photo_${index + 1}_${Date.now()}`,
+      width: photo.width,
+      height: photo.height,
+    };
+  };
+
+  // Sprint 2: Publish New or Update Existing Property Listing
+  const handleSubmitPropertyListing = async (
+    input: PropertyWizardInput,
+    editingPropertyId?: string
+  ) => {
+    if (!user.isLandlord) {
+      throw new Error(
+        "Verification required: only approved landlords can publish listings."
+      );
+    }
+    if (input.media.length < 3) {
+      throw new Error("At least 3 compressed photos are required.");
+    }
+    if (!isWithinUgandaBounds(input.location.latitude, input.location.longitude)) {
+      throw new Error("Selected map pin must fall within Uganda boundaries.");
+    }
+
+    setIsSubmittingListing(true);
+    try {
+      if (backendMode === "live") {
+        if (editingPropertyId) {
+          await updateLivePropertyListing(
+            editingPropertyId,
+            user.uid,
+            input,
+            user.isAdmin
+          );
+        } else {
+          await createLivePropertyListing(user.uid, user.isLandlord, input);
+        }
+        const refreshed = await fetchLiveLandlordProperties(user.uid);
+        setLiveProperties(refreshed);
+        setEditingListing(null);
+        navigateScreen("my_listings");
+        return;
+      }
+
+      await new Promise((r) => setTimeout(r, 400));
+      const now = new Date().toISOString();
+
+      if (editingPropertyId) {
+        const target = sandboxProperties.find((p) => p.id === editingPropertyId);
+        if (!target) throw new Error("Property listing not found.");
+        if (target.landlordId !== user.uid && !user.isAdmin) {
+          throw new Error(
+            "Permission denied: you do not own this property listing."
+          );
+        }
+
+        setSandboxProperties((prev) =>
+          prev.map((item) =>
+            item.id === editingPropertyId
+              ? {
+                  ...item,
+                  ...input,
+                  updatedAt: now,
+                }
+              : item
+          )
+        );
+      } else {
+        const created: PropertyListing = {
+          id: `prop_${Date.now()}`,
+          landlordId: user.uid,
+          ...input,
+          status: "active",
+          isDeleted: false,
+          reportCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        setSandboxProperties((prev) => [created, ...prev]);
+      }
+
+      setEditingListing(null);
+      navigateScreen("my_listings");
+    } finally {
+      setIsSubmittingListing(false);
+    }
+  };
+
+  const handleTogglePropertyStatus = async (
+    listingId: string,
+    nextStatus: Extract<PropertyStatus, "active" | "rented">
+  ) => {
+    setListingActionError(null);
+    setProcessingPropertyId(listingId);
+    try {
+      if (backendMode === "live") {
+        await toggleLivePropertyLifecycleStatus(
+          listingId,
+          user.uid,
+          nextStatus,
+          user.isAdmin
+        );
+        setLiveProperties((prev) =>
+          prev.map((item) =>
+            item.id === listingId
+              ? {
+                  ...item,
+                  status: nextStatus,
+                  updatedAt: new Date().toISOString(),
+                }
+              : item
+          )
+        );
+      } else {
+        await new Promise((r) => setTimeout(r, 250));
+        const target = sandboxProperties.find((p) => p.id === listingId);
+        if (!target || target.landlordId !== user.uid) {
+          throw new Error(
+            "Permission denied: you do not own this property listing."
+          );
+        }
+        setSandboxProperties((prev) =>
+          prev.map((item) =>
+            item.id === listingId
+              ? {
+                  ...item,
+                  status: nextStatus,
+                  updatedAt: new Date().toISOString(),
+                }
+              : item
+          )
+        );
+      }
+    } catch (err) {
+      setListingActionError(
+        err instanceof Error ? err.message : "Could not update listing status."
+      );
+    } finally {
+      setProcessingPropertyId(null);
+    }
+  };
+
+  const handleDeletePropertyListing = async (listingId: string) => {
+    setListingActionError(null);
+    setProcessingPropertyId(listingId);
+    try {
+      if (backendMode === "live") {
+        await softDeleteLivePropertyListing(listingId, user.uid, user.isAdmin);
+        setLiveProperties((prev) =>
+          prev.map((item) =>
+            item.id === listingId
+              ? { ...item, isDeleted: true, updatedAt: new Date().toISOString() }
+              : item
+          )
+        );
+      } else {
+        await new Promise((r) => setTimeout(r, 250));
+        const target = sandboxProperties.find((p) => p.id === listingId);
+        if (!target || target.landlordId !== user.uid) {
+          throw new Error(
+            "Permission denied: you do not own this property listing."
+          );
+        }
+        setSandboxProperties((prev) =>
+          prev.map((item) =>
+            item.id === listingId
+              ? { ...item, isDeleted: true, updatedAt: new Date().toISOString() }
+              : item
+          )
+        );
+      }
+    } catch (err) {
+      setListingActionError(
+        err instanceof Error ? err.message : "Could not delete listing."
+      );
+    } finally {
+      setProcessingPropertyId(null);
+    }
+  };
+
+  // QA Security Test: Attempt cross-landlord mutation on another landlord's property
+  const handleRunCrossLandlordOwnershipTest = async () => {
+    setListingActionError(null);
+    navigateScreen("my_listings");
+    if (backendMode === "live") {
+      setListingActionError(
+        "Cross-landlord seed (prop_other_landlord_999) is only available in Sandbox mode. In Live mode, Firestore rules block updates where landlordId != request.auth.uid."
+      );
+      return;
+    }
+    await handleTogglePropertyStatus(FOREIGN_PROPERTY_SEED.id, "rented");
+  };
+
   const handleSignOut = async () => {
+    setLiveModeNotice(null);
+    setAdminError(null);
     if (backendMode === "live") {
       await signOutLiveUser().catch(() => {});
+      setLiveAuthUid(null);
+      setLiveUser(null);
+      setLiveVerifications([]);
+      setLiveProperties([]);
+      setLiveBrowseProperties([]);
+      setLiveBrowseCursor(null);
+      setHasMoreLiveBrowse(false);
+    } else {
+      setSandboxSignedIn(false);
     }
     navigateScreen("phone_login");
   };
 
   const handleResetDemo = () => {
     localStorage.removeItem(STORAGE_KEY);
-    setUser(DEFAULT_USER);
-    setVerifications(INITIAL_VERIFICATIONS);
+    localStorage.setItem(BACKEND_MODE_KEY, "sandbox");
+    localStorage.setItem(SANDBOX_SIGNED_IN_KEY, "true");
+    setBackendMode("sandbox");
+    setSandboxSignedIn(true);
+    setSandboxUser(DEFAULT_USER);
+    setSandboxVerifications(INITIAL_VERIFICATIONS);
+    setSandboxProperties(INITIAL_PROPERTIES);
+    setEditingListing(null);
+    setListingActionError(null);
+    setAdminError(null);
+    setLiveModeNotice(null);
     setFaultMode("none");
+    setSimulateSlowPhotoFail(false);
     setLoginError(null);
     setOtpError(null);
     setKycError(null);
     setOtpToastVisible(false);
-    navigateScreen("phone_login");
+    navigateScreen("profile_roles");
   };
 
   const handleHeaderCopy = async () => {
-    const activeFile = EXPO_FILES.find((f) => f.id === selectedFileId) ?? EXPO_FILES[0];
+    const activeFile =
+      EXPO_FILES.find((f) => f.id === selectedFileId) ?? EXPO_FILES[0];
     try {
       await navigator.clipboard.writeText(activeFile.code);
       setHeaderCopied(true);
@@ -527,37 +1587,44 @@ export default function App() {
     }
   };
 
-  const pendingAdminCount = verifications.filter((v) => v.status === "pending").length;
+  const pendingAdminCount = verifications.filter(
+    (v) => v.status === "pending"
+  ).length;
   const cloudinaryReady = isCloudinaryConfigured();
   const firebaseReady = isFirebaseConfigured();
   const otpWorkerReady = isOtpWorkerConfigured();
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col">
+    <div className="min-h-screen bg-[#F7F6F2] text-[#0F172A] flex flex-col">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-6 h-16 flex items-center justify-between gap-8">
-        <span className="text-[18px] font-bold tracking-tight text-[#0F5132] whitespace-nowrap shrink-0">
-          Nyumba Direct
-        </span>
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E6E4DD] px-6 h-16 flex items-center justify-between gap-8">
+        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#0F5132] flex items-center justify-center">
+            <Building2 className="w-4 h-4 text-white" />
+          </div>
+          <span className="text-[18px] font-bold tracking-tight text-[#0F172A]">
+            Nyumba Direct
+          </span>
+        </div>
 
-        <nav className="hidden md:flex items-center gap-6 text-[14px] font-medium text-[#475569]">
+        <nav className="hidden md:flex items-center gap-7 text-[14px] font-medium text-[#475569]">
           <button
             type="button"
             onClick={() => setRightTab("code")}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
+            className={`whitespace-nowrap shrink-0 py-1 transition-colors ${
               rightTab === "code"
-                ? "text-[#0F172A] font-semibold underline underline-offset-4"
+                ? "text-[#0F5132] font-semibold border-b-2 border-[#0F5132]"
                 : "hover:text-[#0F172A]"
             }`}
           >
-            Expo NativeWind Code
+            Expo NativeWind
           </button>
           <button
             type="button"
             onClick={() => setRightTab("state")}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
+            className={`whitespace-nowrap shrink-0 py-1 transition-colors ${
               rightTab === "state"
-                ? "text-[#0F172A] font-semibold underline underline-offset-4"
+                ? "text-[#0F5132] font-semibold border-b-2 border-[#0F5132]"
                 : "hover:text-[#0F172A]"
             }`}
           >
@@ -566,13 +1633,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => setRightTab("architecture")}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
+            className={`whitespace-nowrap shrink-0 py-1 transition-colors ${
               rightTab === "architecture"
-                ? "text-[#0F172A] font-semibold underline underline-offset-4"
+                ? "text-[#0F5132] font-semibold border-b-2 border-[#0F5132]"
                 : "hover:text-[#0F172A]"
             }`}
           >
-            Sprint 1 Stack
+            Stack &amp; Rules
           </button>
         </nav>
 
@@ -580,7 +1647,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleHeaderCopy}
-            className="h-10 px-4 rounded-xl bg-[#0F5132] hover:bg-[#0B3D26] text-white text-[13px] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            className="h-10 px-4 rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[13px] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
           >
             {headerCopied ? (
               <>
@@ -598,23 +1665,28 @@ export default function App() {
       </header>
 
       {/* Main Responsive Workspace */}
-      <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-[410px_1fr] gap-8 items-start">
+      <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-7 grid grid-cols-1 lg:grid-cols-[410px_1fr] gap-8 items-start">
         {/* Left Column: Interactive 390px Mobile Prototype + QA Controls */}
         <section className="flex flex-col items-center">
           {/* Screen Switcher Bar */}
           <div className="w-full max-w-[390px] mb-3">
             <div className="flex items-center justify-between text-[12px] text-[#475569] mb-2">
               <span className="font-semibold text-[#0F172A]">
-                Sprint 1 Mobile Prototype
+                Mobile Workspace Preview
               </span>
-              <span>390px · Firebase + Cloudinary</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                390px · Kampala Direct
+              </span>
             </div>
-            <div className="grid grid-cols-5 gap-1 bg-white border border-[#E2E8F0] rounded-xl p-1">
+            <div className="grid grid-cols-4 gap-1 bg-white border border-[#E6E4DD] rounded-xl p-1">
               {(
                 [
+                  { id: "tenant_browse", label: "Browse" },
+                  { id: "profile_roles", label: "Roles" },
+                  { id: "my_listings", label: "Listings" },
+                  { id: "listing_wizard", label: "Wizard" },
                   { id: "phone_login", label: "Login" },
                   { id: "whatsapp_otp", label: "OTP" },
-                  { id: "profile_roles", label: "Roles" },
                   { id: "landlord_verification", label: "Verify" },
                   { id: "admin_queue", label: "Admin" },
                 ] as const
@@ -622,11 +1694,14 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => navigateScreen(tab.id)}
-                  className={`h-8 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => {
+                    if (tab.id === "listing_wizard") setEditingListing(null);
+                    navigateScreen(tab.id);
+                  }}
+                  className={`h-8 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     activeScreen === tab.id
                       ? "bg-[#0F5132] text-white"
-                      : "text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                      : "text-[#475569] hover:text-[#0F172A] hover:bg-[#F7F6F2]"
                   }`}
                 >
                   {tab.label}
@@ -636,20 +1711,20 @@ export default function App() {
           </div>
 
           {/* 390px Mobile Frame */}
-          <div className="relative w-full max-w-[390px] h-[760px] bg-[#F8FAFC] rounded-[34px] border-[6px] border-[#0F172A] shadow-xl overflow-hidden flex flex-col">
-            <div className="h-7 bg-white border-b border-[#E2E8F0]/60 px-5 flex items-center justify-between text-[11px] font-mono font-semibold text-[#0F172A] shrink-0">
+          <div className="relative w-full max-w-[390px] h-[760px] bg-[#F7F6F2] rounded-[34px] border-[6px] border-[#1C1B18] shadow-[0_22px_50px_-14px_rgba(28,27,24,0.22)] overflow-hidden flex flex-col">
+            <div className="h-7 bg-white border-b border-[#E6E4DD] px-5 flex items-center justify-between text-[11px] font-mono font-semibold text-[#0F172A] shrink-0">
               <span>09:41</span>
               <span className="text-[#475569]">MTN UG · 4G</span>
             </div>
 
             {otpToastVisible && activeScreen === "whatsapp_otp" && (
-              <div className="mx-3 mt-2 bg-[#0F172A] text-white rounded-2xl p-3 flex items-center justify-between gap-2 shadow-md shrink-0">
+              <div className="mx-3 mt-2 bg-[#1C1B18] text-white rounded-2xl p-3 flex items-center justify-between gap-2 shadow-md shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-[#0F5132] flex items-center justify-center shrink-0">
                     <MessageSquare className="w-4 h-4 text-white" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[11px] text-stone-300">
                       WhatsApp · Nyumba Direct
                     </div>
                     <div className="text-[13px] font-mono font-bold tabular-nums">
@@ -660,109 +1735,294 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setOtpToastVisible(false)}
-                  className="text-[11px] text-slate-300 hover:text-white px-2 py-1"
+                  className="text-[11px] text-stone-300 hover:text-white px-2 py-1"
                 >
                   Dismiss
                 </button>
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto thin-scroll">
-              {activeScreen === "phone_login" && (
-                <PhoneLoginPreview
-                  initialPhone={pendingPhone}
-                  isLoading={isSendingOtp}
-                  errorMessage={loginError}
-                  onDismissError={() => setLoginError(null)}
-                  onSubmit={handleRequestOtp}
-                />
-              )}
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll flex flex-col">
+              {isLiveMode && isAuthInitializing ? (
+                <div className="flex flex-col items-center justify-center min-h-full bg-[#F7F6F2] px-6 text-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[#E6F4EC] flex items-center justify-center">
+                    <Loader2 className="w-6 h-6 text-[#0F5132] animate-spin" />
+                  </div>
+                  <div>
+                    <p className="text-[15px] font-bold text-[#0F172A]">
+                      Restoring session
+                    </p>
+                    <p className="text-[12px] text-[#475569] mt-1">
+                      Checking saved Firebase login credentials...
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {activeScreen === "phone_login" && (
+                    <PhoneLoginPreview
+                      initialPhone={pendingPhone}
+                      isLoading={isSendingOtp}
+                      errorMessage={loginError}
+                      onDismissError={() => setLoginError(null)}
+                      onSubmit={handleRequestOtp}
+                    />
+                  )}
 
-              {activeScreen === "whatsapp_otp" && (
-                <WhatsAppOtpPreview
-                  phoneNumber={pendingPhone}
-                  resendCooldownSeconds={60}
-                  attemptsRemaining={otpAttemptsLeft}
-                  isLoading={isVerifyingOtp}
-                  isResending={isResendingOtp}
-                  errorMessage={otpError}
-                  onVerify={handleVerifyOtp}
-                  onResend={handleResendOtp}
-                  onBack={() => {
-                    setOtpError(null);
-                    navigateScreen("phone_login");
-                  }}
-                />
-              )}
+                  {activeScreen === "whatsapp_otp" && (
+                    <WhatsAppOtpPreview
+                      phoneNumber={pendingPhone}
+                      resendCooldownSeconds={60}
+                      attemptsRemaining={otpAttemptsLeft}
+                      isLoading={isVerifyingOtp}
+                      isResending={isResendingOtp}
+                      errorMessage={otpError}
+                      onVerify={handleVerifyOtp}
+                      onResend={handleResendOtp}
+                      onBack={() => {
+                        setOtpError(null);
+                        navigateScreen("phone_login");
+                      }}
+                    />
+                  )}
 
-              {activeScreen === "profile_roles" && (
-                <ProfileRolePreview
-                  user={user}
-                  activeMode={user.activeMode}
-                  verificationStatus={userVerificationStatus}
-                  rejectionReason={userVerification?.rejectionReason}
-                  pendingAdminCount={pendingAdminCount}
-                  isSwitchingRole={isSwitchingRole}
-                  isSavingName={isSavingName}
-                  onSwitchMode={handleSwitchMode}
-                  onUpdateFullName={handleUpdateName}
-                  onNavigateVerification={() => navigateScreen("landlord_verification")}
-                  onNavigateAdminQueue={() => navigateScreen("admin_queue")}
-                  onSignOut={handleSignOut}
-                />
-              )}
+                  {activeScreen === "profile_roles" && (
+                    <ProfileRolePreview
+                      user={user}
+                      activeMode={user.activeMode}
+                      verificationStatus={userVerificationStatus}
+                      rejectionReason={userVerification?.rejectionReason}
+                      pendingAdminCount={pendingAdminCount}
+                      listingCount={myVisibleProperties.length}
+                      activeRentalCount={browseRentals.length}
+                      isSwitchingRole={isSwitchingRole}
+                      isSavingName={isSavingName}
+                      onSwitchMode={handleSwitchMode}
+                      onUpdateFullName={handleUpdateName}
+                      onNavigateBrowseRentals={() =>
+                        navigateScreen("tenant_browse")
+                      }
+                      onNavigateVerification={() =>
+                        navigateScreen("landlord_verification")
+                      }
+                      onNavigateAdminQueue={() => navigateScreen("admin_queue")}
+                      onNavigateMyListings={() => {
+                        setListingActionError(null);
+                        navigateScreen("my_listings");
+                      }}
+                      onNavigateCreateListing={() => {
+                        setEditingListing(null);
+                        navigateScreen("listing_wizard");
+                      }}
+                      onSignOut={handleSignOut}
+                    />
+                  )}
 
-              {activeScreen === "landlord_verification" && (
-                <LandlordVerificationPreview
-                  userId={user.uid}
-                  isSubmitting={isSubmittingKyc}
-                  errorMessage={kycError}
-                  onSubmit={handleSubmitVerification}
-                  onBack={() => navigateScreen("profile_roles")}
-                />
-              )}
+                  {activeScreen === "tenant_browse" && (
+                    <TenantBrowsePreview
+                      listings={browseRentals}
+                      isLoading={isLiveMode ? isLoadingLiveBrowse : false}
+                      isLoadingMore={
+                        isLiveMode ? isLoadingMoreLiveBrowse : false
+                      }
+                      hasMoreRemote={isLiveMode ? hasMoreLiveBrowse : false}
+                      errorMessage={isLiveMode ? liveBrowseError : null}
+                      onRefresh={
+                        isLiveMode ? refreshLiveBrowseProperties : undefined
+                      }
+                      onLoadMoreRemote={
+                        isLiveMode ? loadMoreLiveBrowseProperties : undefined
+                      }
+                      onBack={() => navigateScreen("profile_roles")}
+                    />
+                  )}
 
-              {activeScreen === "admin_queue" && (
-                <AdminVerificationPreview
-                  verifications={verifications}
-                  processingId={processingAdminId}
-                  onApprove={handleApproveVerification}
-                  onReject={handleRejectVerification}
-                  onBack={() => navigateScreen("profile_roles")}
-                />
+                  {activeScreen === "landlord_verification" && (
+                    <LandlordVerificationPreview
+                      userId={user.uid}
+                      isSubmitting={isSubmittingKyc}
+                      errorMessage={kycError}
+                      onSubmit={handleSubmitVerification}
+                      onBack={() => navigateScreen("profile_roles")}
+                    />
+                  )}
+
+                  {activeScreen === "admin_queue" &&
+                    (!user.isAdmin ? (
+                      <div className="flex flex-col min-h-full bg-[#F7F6F2]">
+                        <div className="flex items-center justify-between px-3 h-14 bg-white border-b border-[#E6E4DD] shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => navigateScreen("profile_roles")}
+                            aria-label="Back to profile"
+                            className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1EFEA]"
+                          >
+                            <ArrowLeft className="w-[22px] h-[22px]" />
+                          </button>
+                          <span className="text-[15px] font-semibold text-[#0F172A]">
+                            Admin Review Queue
+                          </span>
+                          <div className="w-11" />
+                        </div>
+                        <div className="p-5 flex flex-col gap-4">
+                          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 flex flex-col gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] flex items-center justify-center">
+                              <ShieldAlert className="w-5 h-5 text-[#D97706]" />
+                            </div>
+                            <h3 className="text-[16px] font-bold text-[#0F172A]">
+                              Admin Access Required
+                            </h3>
+                            <p className="text-[13px] leading-[19px] text-[#475569]">
+                              {isLiveMode
+                                ? liveAuthUid
+                                  ? `Only Firestore accounts with isAdmin: true on users/${liveAuthUid} can review landlord KYC submissions.`
+                                  : "Sign in via WhatsApp OTP with an admin account (isAdmin: true in Firestore) to review landlord KYC submissions."
+                                : "Enable the Admin Role Flag in the QA Simulator below to test approving or rejecting landlord KYC submissions."}
+                            </p>
+                            {isLiveMode && !liveAuthUid && (
+                              <button
+                                type="button"
+                                onClick={() => navigateScreen("phone_login")}
+                                className="h-11 rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[13px] font-semibold"
+                              >
+                                Sign in via WhatsApp OTP
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => navigateScreen("profile_roles")}
+                              className="h-10 rounded-xl border border-[#E6E4DD] text-[13px] font-semibold text-[#475569] hover:bg-[#F7F6F2]"
+                            >
+                              Back to Account
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <AdminVerificationPreview
+                        verifications={verifications}
+                        processingId={processingAdminId}
+                        errorMessage={adminError}
+                        onDismissError={() => setAdminError(null)}
+                        onApprove={handleApproveVerification}
+                        onReject={handleRejectVerification}
+                        onBack={() => navigateScreen("profile_roles")}
+                      />
+                    ))}
+
+                  {activeScreen === "my_listings" && (
+                    <MyListingsPreview
+                      listings={myVisibleProperties}
+                      processingPropertyId={processingPropertyId}
+                      actionError={listingActionError}
+                      onDismissError={() => setListingActionError(null)}
+                      onCreateNew={() => {
+                        setEditingListing(null);
+                        navigateScreen("listing_wizard");
+                      }}
+                      onEditListing={(listing) => {
+                        setEditingListing(listing);
+                        navigateScreen("listing_wizard");
+                      }}
+                      onToggleStatus={handleTogglePropertyStatus}
+                      onDeleteListing={handleDeletePropertyListing}
+                      onBack={() => navigateScreen("profile_roles")}
+                    />
+                  )}
+
+                  {activeScreen === "listing_wizard" &&
+                    (!user.isLandlord ? (
+                      <div className="p-5 flex flex-col gap-4">
+                        <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 flex flex-col gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] flex items-center justify-center">
+                            <ShieldAlert className="w-5 h-5 text-[#D97706]" />
+                          </div>
+                          <h3 className="text-[16px] font-bold text-[#0F172A]">
+                            Verified Landlord Required
+                          </h3>
+                          <p className="text-[13px] leading-[19px] text-[#475569]">
+                            Only landlords with approved NIN and ownership verification can publish rental listings.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => navigateScreen("landlord_verification")}
+                            className="h-11 rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[13px] font-semibold"
+                          >
+                            Verify Landlord Identity
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigateScreen("profile_roles")}
+                            className="h-10 rounded-xl border border-[#E6E4DD] text-[13px] font-semibold text-[#475569] hover:bg-[#F7F6F2]"
+                          >
+                            Back to Account
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <ListingWizardPreview
+                        key={editingListing?.id ?? "new"}
+                        landlordId={user.uid}
+                        initialListing={editingListing}
+                        isSubmitting={isSubmittingListing}
+                        onUploadSinglePhoto={handleUploadSinglePropertyPhoto}
+                        onSubmitListing={handleSubmitPropertyListing}
+                        onBack={() => {
+                          setEditingListing(null);
+                          navigateScreen("my_listings");
+                        }}
+                      />
+                    ))}
+                </>
               )}
             </div>
           </div>
 
           {/* Backend Mode & Shift-Left QA Controls */}
-          <div className="w-full max-w-[390px] mt-4 bg-white border border-[#E2E8F0] rounded-2xl p-4 flex flex-col gap-3">
+          <div className="w-full max-w-[390px] mt-4 bg-white border border-[#E6E4DD] rounded-2xl p-4 flex flex-col gap-3.5">
             {/* Sandbox vs Live Backend Toggle */}
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0]">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E6E4DD]">
               <div className="flex items-center gap-2">
                 <Cloud className="w-4 h-4 text-[#0F5132]" />
                 <span className="text-[12px] font-bold text-[#0F172A]">
-                  API Mode
+                  Session &amp; API Mode
                 </span>
               </div>
-              <div className="flex items-center bg-[#F1F5F9] rounded-full p-0.5">
+              <div className="flex items-center bg-[#EAE7DF] rounded-xl p-1 gap-1">
                 <button
                   type="button"
-                  onClick={() => setBackendMode("sandbox")}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  onClick={() => {
+                    setBackendMode("sandbox");
+                    setLiveModeNotice(null);
+                    setAdminError(null);
+                    setListingActionError(null);
+                    navigateScreen(sandboxSignedIn ? "profile_roles" : "phone_login");
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                     backendMode === "sandbox"
                       ? "bg-white text-[#0F172A] shadow-sm"
-                      : "text-[#475569]"
+                      : "text-[#475569] hover:text-[#0F172A]"
                   }`}
                 >
                   Sandbox
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBackendMode("live")}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  onClick={() => {
+                    setBackendMode("live");
+                    setLiveModeNotice(null);
+                    setAdminError(null);
+                    setListingActionError(null);
+                    if (liveAuthUid) {
+                      navigateScreen("profile_roles");
+                    } else if (!isAuthInitializing) {
+                      navigateScreen("phone_login");
+                    }
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                     backendMode === "live"
-                      ? "bg-[#0F5132] text-white"
-                      : "text-[#475569]"
+                      ? "bg-[#0F5132] text-white shadow-sm"
+                      : "text-[#475569] hover:text-[#0F172A]"
                   }`}
                 >
                   Live Render + Firebase
@@ -770,9 +2030,39 @@ export default function App() {
               </div>
             </div>
 
+            {backendMode === "live" && !isAuthInitializing && (!liveAuthUid || liveModeNotice) && (
+              <div className="bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-xl p-3 text-[12px] leading-[17px] text-[#6E3900] flex flex-col gap-2">
+                <span>
+                  {liveModeNotice ||
+                    "Live Firebase requires an authenticated WhatsApp OTP session and published firestore.rules on your project."}
+                </span>
+                <div className="flex items-center gap-2">
+                  {!liveAuthUid && (
+                    <button
+                      type="button"
+                      onClick={() => navigateScreen("phone_login")}
+                      className="h-7 px-2.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-semibold"
+                    >
+                      Sign in via WhatsApp OTP
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightTab("code");
+                      setSelectedFileId("firestore.rules");
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-white border border-[#D97706]/40 text-[#6E3900] text-[11px] font-semibold"
+                  >
+                    View firestore.rules
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-bold text-[#0F172A]">
-                Sprint 1 QA Fault Simulator
+                QA Fault &amp; Security Simulator
               </span>
               <button
                 type="button"
@@ -788,7 +2078,7 @@ export default function App() {
               {(
                 [
                   { id: "none", label: "Normal Flow" },
-                  { id: "offline", label: "Offline / Neonize Down" },
+                  { id: "offline", label: "Offline / Down" },
                   { id: "rate_limit", label: "OTP Rate Limit" },
                   { id: "expired_otp", label: "Expired OTP" },
                 ] as const
@@ -802,7 +2092,7 @@ export default function App() {
                       ? mode.id === "none"
                         ? "bg-[#E6F4EC] border-[#0F5132] text-[#0F5132]"
                         : "bg-[#FEF2F2] border-[#B91C1C] text-[#B91C1C]"
-                      : "bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]"
+                      : "bg-[#F7F6F2] border-[#E6E4DD] text-[#475569] hover:bg-[#F1EFEA]"
                   }`}
                 >
                   {mode.id === "offline" && <WifiOff className="w-3.5 h-3.5" />}
@@ -811,31 +2101,101 @@ export default function App() {
               ))}
             </div>
 
-            <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-between">
-              <span className="text-[12px] text-[#475569]">
-                Admin Role Flag (<span className="font-mono">isAdmin</span>)
-              </span>
+            {/* Sprint 2 QA Controls */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setUser((prev) => ({ ...prev, isAdmin: !prev.isAdmin }))
-                }
-                className={`h-8 px-3 rounded-full text-[12px] font-semibold transition-colors ${
-                  user.isAdmin
-                    ? "bg-[#FEF3C7] text-[#6E3900] border border-[#F59E0B]/40"
-                    : "bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]"
+                onClick={() => setSimulateSlowPhotoFail((prev) => !prev)}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  simulateSlowPhotoFail
+                    ? "bg-[#FEF3C7] border-[#D97706] text-[#6E3900]"
+                    : "bg-[#F7F6F2] border-[#E6E4DD] text-[#475569] hover:bg-[#F1EFEA]"
                 }`}
               >
-                {user.isAdmin ? "Enabled" : "Disabled"}
+                <span className="truncate">
+                  {simulateSlowPhotoFail
+                    ? "Photo 2 Fail: Armed"
+                    : "Simulate Photo Fail"}
+                </span>
               </button>
+
+              <button
+                type="button"
+                onClick={handleRunCrossLandlordOwnershipTest}
+                className="h-9 px-2.5 rounded-lg border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#FEF2F2] hover:border-[#FECACA] text-[11px] font-semibold text-[#475569] hover:text-[#B91C1C] transition-colors truncate"
+              >
+                Test Ownership Guard
+              </button>
+            </div>
+
+            <div className="pt-3 border-t border-[#E6E4DD] flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] text-[#475569]">
+                  Verified Landlord (<span className="font-mono">isLandlord</span>)
+                </span>
+                <button
+                  type="button"
+                  disabled={isLiveMode}
+                  onClick={() =>
+                    setSandboxUser((prev) => ({
+                      ...prev,
+                      isLandlord: !prev.isLandlord,
+                    }))
+                  }
+                  className={`h-7 px-3 rounded-lg text-[11px] font-semibold transition-colors ${
+                    isLiveMode ? "opacity-60 cursor-not-allowed " : ""
+                  }${
+                    user.isLandlord
+                      ? "bg-[#E6F4EC] text-[#0F5132] border border-[#0F5132]/30"
+                      : "bg-[#F1EFEA] text-[#475569] border border-[#E6E4DD]"
+                  }`}
+                >
+                  {user.isLandlord ? "Verified" : "Unverified"}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] text-[#475569]">
+                  Admin Role Flag (<span className="font-mono">isAdmin</span>)
+                </span>
+                <button
+                  type="button"
+                  disabled={isLiveMode}
+                  onClick={() =>
+                    setSandboxUser((prev) => ({
+                      ...prev,
+                      isAdmin: !prev.isAdmin,
+                    }))
+                  }
+                  className={`h-7 px-3 rounded-lg text-[11px] font-semibold transition-colors ${
+                    isLiveMode ? "opacity-60 cursor-not-allowed " : ""
+                  }${
+                    user.isAdmin
+                      ? "bg-[#FEF3C7] text-[#6E3900] border border-[#F59E0B]/40"
+                      : "bg-[#F1EFEA] text-[#475569] border border-[#E6E4DD]"
+                  }`}
+                >
+                  {user.isAdmin ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+
+              {isLiveMode && (
+                <p className="text-[11px] leading-[15px] text-[#64748B]">
+                  Live mode: role flags are read-only from Firestore{" "}
+                  <span className="font-mono">
+                    users/{user.uid || "<uid>"}
+                  </span>
+                  .
+                </p>
+              )}
             </div>
           </div>
         </section>
 
-        {/* Right Column: Expo Code Inspector, Live Firestore State & Sprint 1 Stack */}
+        {/* Right Column: Expo Code Inspector, Live Firestore State & Stack */}
         <section className="min-w-0 flex flex-col gap-4">
           {/* Mobile Tab Switcher */}
-          <div className="flex md:hidden items-center gap-1 bg-white border border-[#E2E8F0] rounded-xl p-1">
+          <div className="flex md:hidden items-center gap-1 bg-white border border-[#E6E4DD] rounded-xl p-1">
             <button
               type="button"
               onClick={() => setRightTab("code")}
@@ -863,19 +2223,19 @@ export default function App() {
                   : "text-[#475569]"
               }`}
             >
-              Sprint 1 Stack
+              Stack &amp; Rules
             </button>
           </div>
 
           {rightTab === "code" && (
             <>
-              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="text-[20px] font-bold text-[#0F172A] tracking-tight">
                     React Native + Expo NativeWind Components
                   </h1>
                   <p className="text-[13px] text-[#475569] mt-1">
-                    Environment-configured Firebase, Render OTP Worker, and Cloudinary uploads.
+                    Sprint 1 Auth &amp; KYC, Sprint 2 Property Listing Engine, and Sprint 3 Paginated Tenant Discovery (List &amp; Map Views).
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-[#475569] shrink-0">
@@ -895,7 +2255,19 @@ export default function App() {
 
           {rightTab === "state" && (
             <div className="flex flex-col gap-4">
-              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5">
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <Building2 className="w-4 h-4 text-[#0F5132]" />
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">
+                    Firestore: properties ({myVisibleProperties.length} active/rented)
+                  </h2>
+                </div>
+                <pre className="bg-[#0F172A] text-[#F8FAFC] rounded-xl p-4 text-[12px] font-mono overflow-x-auto leading-[20px]">
+                  {JSON.stringify(properties, null, 2)}
+                </pre>
+              </div>
+
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <Database className="w-4 h-4 text-[#0F5132]" />
                   <h2 className="text-[16px] font-bold text-[#0F172A]">
@@ -907,7 +2279,7 @@ export default function App() {
                 </pre>
               </div>
 
-              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5">
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <Shield className="w-4 h-4 text-[#D97706]" />
                   <h2 className="text-[16px] font-bold text-[#0F172A]">
@@ -922,18 +2294,18 @@ export default function App() {
           )}
 
           {rightTab === "architecture" && (
-            <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 flex flex-col gap-5">
+            <div className="bg-white border border-[#E6E4DD] rounded-2xl p-6 flex flex-col gap-5">
               <div>
                 <h2 className="text-[20px] font-bold text-[#0F172A] mb-1">
-                  Wired Backend Endpoints &amp; Environment Variables
+                  Wired Backend Endpoints &amp; Sprint 2 Architecture
                 </h2>
                 <p className="text-[14px] text-[#475569]">
-                  Firebase, Render Neonize OTP Worker, and Cloudinary are configured exclusively via environment variables with zero hardcoded secrets.
+                  Firebase Auth persistence, Render Neonize OTP Worker, Cloudinary media storage, and OpenStreetMap/Leaflet pin picking.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="border border-[#E2E8F0] rounded-xl p-4 bg-[#F8FAFC]">
+                <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
                   <h3 className="text-[14px] font-bold text-[#0F172A] mb-1.5">
                     01. Render WhatsApp OTP Worker
                   </h3>
@@ -947,7 +2319,7 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="border border-[#E2E8F0] rounded-xl p-4 bg-[#F8FAFC]">
+                <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
                   <h3 className="text-[14px] font-bold text-[#0F172A] mb-1.5">
                     02. Firebase Auth &amp; Firestore
                   </h3>
@@ -957,33 +2329,122 @@ export default function App() {
                       : "Not configured (set VITE_FIREBASE_*)"}
                   </p>
                   <p className="text-[13px] leading-[20px] text-[#475569]">
-                    Persists unified <span className="font-mono text-[#0F172A]">users</span> role flags (<span className="font-mono text-[#0F172A]">isTenant</span>, <span className="font-mono text-[#0F172A]">isLandlord</span>, <span className="font-mono text-[#0F172A]">isAdmin</span>) and <span className="font-mono text-[#0F172A]">landlordVerifications</span> records.
+                    Persists sessions across restarts (<span className="font-mono text-[#0F172A]">browserLocalPersistence</span> / <span className="font-mono text-[#0F172A]">AsyncStorage</span>) and enforces <span className="font-mono text-[#0F172A]">landlordId</span> rules.
                   </p>
                 </div>
 
-                <div className="border border-[#E2E8F0] rounded-xl p-4 bg-[#F8FAFC]">
+                <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
                   <h3 className="text-[14px] font-bold text-[#0F172A] mb-1.5">
-                    03. Cloudinary KYC Uploads
+                    03. Cloudinary KYC &amp; Property Photos
                   </h3>
                   <p className="text-[12px] font-mono text-[#0F5132] mb-1.5">
                     Status: {cloudinaryReady ? "Env Configured" : "Set VITE_CLOUDINARY_* in .env"}
                   </p>
                   <p className="text-[13px] leading-[20px] text-[#475569]">
-                    Uploads ID front/back and ownership proof directly to <span className="font-mono text-[#0F172A]">nyumba-direct/verifications/{"{userId}"}</span> and saves <span className="font-mono text-[#0F172A]">secure_url</span> in Firestore.
+                    Compresses 3+ listing photos to 1280px JPEG before uploading to <span className="font-mono text-[#0F172A]">nyumba-direct/properties/{"{propertyId}"}</span> with per-photo Retry support.
                   </p>
                 </div>
 
-                <div className="border border-[#E2E8F0] rounded-xl p-4 bg-[#F8FAFC]">
+                <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
                   <h3 className="text-[14px] font-bold text-[#0F172A] mb-1.5">
                     04. Expo Required Packages
                   </h3>
                   <pre className="bg-[#0F172A] text-[#F8FAFC] rounded-lg p-3 text-[11px] font-mono overflow-x-auto">
-                    npx expo install firebase lucide-react-native react-native-svg react-native-safe-area-context nativewind tailwindcss expo-image-picker
+                    npx expo install firebase @react-native-async-storage/async-storage lucide-react-native react-native-svg react-native-safe-area-context nativewind tailwindcss expo-image-picker expo-image-manipulator react-native-webview
                   </pre>
                 </div>
               </div>
 
-              <div className="border border-[#E2E8F0] rounded-xl p-4 bg-[#F8FAFC]">
+              <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[#0F5132]" />
+                    <h3 className="text-[14px] font-bold text-[#0F172A]">
+                      Firestore Security Rules (uganda-rentals-app)
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center bg-white border border-[#E6E4DD] rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setRulesScope("all")}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          rulesScope === "all"
+                            ? "bg-[#0F5132] text-white"
+                            : "text-[#475569] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        Sprint 2 (Full)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRulesScope("sprint1")}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          rulesScope === "sprint1"
+                            ? "bg-[#0F5132] text-white"
+                            : "text-[#475569] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        Sprint 1 Only
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code =
+                          rulesScope === "sprint1"
+                            ? firestoreSprint1RulesCode
+                            : firestoreRulesCode;
+                        const blob = new Blob([code], {
+                          type: "text/plain;charset=utf-8",
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const anchor = document.createElement("a");
+                        anchor.href = url;
+                        anchor.download = "firestore.rules";
+                        anchor.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="h-8 px-3 rounded-lg border border-[#E6E4DD] bg-white hover:bg-[#F1EFEA] text-[#0F172A] text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0F5132]" />
+                      <span>Download firestore.rules</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const code =
+                          rulesScope === "sprint1"
+                            ? firestoreSprint1RulesCode
+                            : firestoreRulesCode;
+                        await navigator.clipboard.writeText(code).catch(() => {});
+                        setRulesCopied(true);
+                        window.setTimeout(() => setRulesCopied(false), 1800);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[#0F5132] hover:bg-[#093622] text-white text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      {rulesCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{rulesCopied ? "Copied Rules" : "Copy Rules"}</span>
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[12px] text-[#475569] mb-2">
+                  {rulesScope === "sprint1" ? (
+                    <>
+                      Sprint 1 rules only (<span className="font-mono text-[#0F172A]">users</span> and <span className="font-mono text-[#0F172A]">landlordVerifications</span>). Download or copy and publish in Firebase Console → Firestore Database → Rules.
+                    </>
+                  ) : (
+                    <>
+                      Sprint 1 + Sprint 2 rules (<span className="font-mono text-[#0F172A]">users</span>, <span className="font-mono text-[#0F172A]">landlordVerifications</span>, and <span className="font-mono text-[#0F172A]">properties</span>). Download or copy and publish in Firebase Console → Firestore Database → Rules.
+                    </>
+                  )}
+                </p>
+                <pre className="bg-[#0F172A] text-[#F8FAFC] rounded-lg p-3 text-[11px] font-mono overflow-x-auto max-h-56 leading-[18px]">
+                  {rulesScope === "sprint1" ? firestoreSprint1RulesCode : firestoreRulesCode}
+                </pre>
+              </div>
+
+              <div className="border border-[#E6E4DD] rounded-xl p-4 bg-[#F7F6F2]">
                 <div className="flex items-center gap-2 mb-2">
                   <FileCode2 className="w-4 h-4 text-[#0F5132]" />
                   <h3 className="text-[14px] font-bold text-[#0F172A]">

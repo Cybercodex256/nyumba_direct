@@ -89,7 +89,7 @@ export const PhoneLoginScreen: React.FC<PhoneLoginScreenProps> = ({
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]">
+    <SafeAreaView className="flex-1 bg-[#F7F6F2]">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -124,22 +124,22 @@ export const PhoneLoginScreen: React.FC<PhoneLoginScreenProps> = ({
             </Text>
 
             {/* Primary Auth Card */}
-            <View className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm">
+            <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
               <Text className="text-[14px] font-semibold text-[#0F172A] mb-2">
                 WhatsApp phone number
               </Text>
 
               {/* Phone Input Field (+256 Prefix + Monospace Input) */}
               <View
-                className={`flex-row items-center h-[54px] rounded-xl border px-3.5 bg-[#F8FAFC] ${
+                className={`flex-row items-center h-[54px] rounded-xl border px-3.5 bg-[#F7F6F2] ${
                   activeError
                     ? "border-[#B91C1C] bg-[#FEF2F2]/40"
                     : isFocused
                       ? "border-[#0F5132] bg-white"
-                      : "border-[#E2E8F0]"
+                      : "border-[#E6E4DD]"
                 }`}
               >
-                <View className="flex-row items-center pr-3 border-r border-[#E2E8F0] mr-3">
+                <View className="flex-row items-center pr-3 border-r border-[#E6E4DD] mr-3">
                   <Text className="text-[15px] font-semibold text-[#0F172A] mr-1.5">
                     UG
                   </Text>
@@ -202,7 +202,7 @@ export const PhoneLoginScreen: React.FC<PhoneLoginScreenProps> = ({
                 className={`mt-5 h-[52px] rounded-xl flex-row items-center justify-center gap-2.5 px-5 ${
                   isSubmitDisabled
                     ? "bg-[#0F5132]/40"
-                    : "bg-[#0F5132] active:bg-[#0B3D26]"
+                    : "bg-[#0F5132] active:bg-[#093622]"
                 }`}
               >
                 {isLoading ? (

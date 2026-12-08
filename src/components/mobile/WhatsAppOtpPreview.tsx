@@ -104,27 +104,27 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full bg-[#F8FAFC]">
+    <div className="flex flex-col min-h-full bg-[#F7F6F2]">
       {/* Top App Bar */}
-      <div className="flex items-center justify-between px-3 h-14 border-b border-[#E2E8F0] bg-white shrink-0">
+      <div className="flex items-center justify-between px-3 h-14 border-b border-[#E6E4DD] bg-white shrink-0">
         <button
           type="button"
           onClick={onBack}
           disabled={isLoading}
           aria-label="Go back"
-          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1F5F9] transition-colors"
+          className="w-11 h-11 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-[#F1EFEA] transition-colors"
         >
-          <ArrowLeft className="w-[22px] h-[22px]" />
+          <ArrowLeft className="w-[21px] h-[21px]" />
         </button>
-        <span className="text-[16px] font-semibold text-[#0F172A]">Verify WhatsApp</span>
+        <span className="text-[15px] font-semibold text-[#0F172A]">Verify WhatsApp</span>
         <div className="w-11" />
       </div>
 
       <div className="px-5 pt-6 pb-8 flex-1">
-        <h2 className="text-[24px] leading-[30px] font-bold text-[#0F172A] tracking-tight mb-2">
+        <h2 className="text-[22px] leading-[28px] font-bold text-[#0F172A] tracking-tight mb-2">
           Enter the 6-digit code
         </h2>
-        <div className="flex flex-wrap items-center gap-1.5 mb-6 text-[14px]">
+        <div className="flex flex-wrap items-center gap-1.5 mb-6 text-[13.5px]">
           <span className="text-[#475569]">Sent via WhatsApp to</span>
           <span className="font-semibold text-[#0F172A] font-mono tabular-nums">
             {phoneNumber}
@@ -132,7 +132,7 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="font-semibold text-[#0F5132] underline hover:text-[#0B3D26]"
+            className="font-semibold text-[#0F5132] underline hover:text-[#093622]"
           >
             Change
           </button>
@@ -140,7 +140,7 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
 
         <form
           onSubmit={handleVerifySubmit}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm"
+          className="bg-white border border-[#E6E4DD] rounded-2xl p-5"
         >
           <div className="grid grid-cols-6 gap-2">
             {digits.map((digit, index) => {
@@ -166,8 +166,8 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
                       : isBoxFocused
                         ? "border-2 border-[#0F5132] bg-white text-[#0F172A]"
                         : digit
-                          ? "border-[#0F5132]/50 bg-[#E6F4EC]/30 text-[#0F172A]"
-                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]"
+                          ? "border-[#0F5132]/50 bg-[#E6F4EC]/40 text-[#0F172A]"
+                          : "border-[#E6E4DD] bg-[#F7F6F2] text-[#0F172A]"
                   }`}
                 />
               );
@@ -208,7 +208,7 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
                 type="button"
                 onClick={handleResend}
                 disabled={isResending || isLoading}
-                className="flex items-center gap-2 min-h-[44px] px-1 text-[14px] font-semibold text-[#0F5132] hover:text-[#0B3D26]"
+                className="flex items-center gap-2 min-h-[44px] px-1 text-[14px] font-semibold text-[#0F5132] hover:text-[#093622]"
               >
                 {isResending ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -224,10 +224,10 @@ export const WhatsAppOtpPreview: React.FC<WhatsAppOtpPreviewProps> = ({
           <button
             type="submit"
             disabled={isVerifyDisabled}
-            className={`mt-4 w-full h-[52px] rounded-xl flex items-center justify-center gap-2 px-5 text-[15px] font-semibold text-white transition-all whitespace-nowrap ${
+            className={`mt-4 w-full h-[48px] rounded-xl flex items-center justify-center gap-2 px-5 text-[14px] font-semibold text-white transition-all whitespace-nowrap ${
               isVerifyDisabled
                 ? "bg-[#0F5132]/40 cursor-not-allowed"
-                : "bg-[#0F5132] hover:bg-[#0B3D26] active:scale-[0.98]"
+                : "bg-[#0F5132] hover:bg-[#093622] active:scale-[0.98]"
             }`}
           >
             {isLoading ? (
