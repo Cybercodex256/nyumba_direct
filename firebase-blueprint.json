@@ -113,6 +113,47 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SavedProperty": {
+      "title": "SavedProperty",
+      "description": "Tenant wishlist bookmark keyed deterministically as {userId}_{propertyId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "savedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "propertyId", "savedAt"]
+    },
+    "ContactUnlock": {
+      "title": "ContactUnlock",
+      "description": "Anti-scraping audit record enforcing the rolling 24-hour 5-property landlord contact unlock quota.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "landlordId": { "type": "string", "maxLength": 128 },
+        "unlockedAt": { "type": "string", "maxLength": 64 },
+        "unlockedAtMs": { "type": "number" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "expiresAtMs": { "type": "number" },
+        "quotaWindowHours": { "type": "number" },
+        "source": {
+          "type": "string",
+          "enum": ["cloud_function", "firestore_fallback"]
+        }
+      },
+      "required": [
+        "userId",
+        "propertyId",
+        "landlordId",
+        "unlockedAt",
+        "unlockedAtMs",
+        "expiresAt",
+        "expiresAtMs",
+        "quotaWindowHours",
+        "source"
+      ]
     }
   },
   "firestore": {
@@ -127,6 +168,14 @@
     "/properties/{propertyId}": {
       "schema": { "$ref": "#/entities/PropertyListing" },
       "description": "Direct-to-landlord rental property listings across Uganda."
+    },
+    "/savedProperties/{savedId}": {
+      "schema": { "$ref": "#/entities/SavedProperty" },
+      "description": "Tenant saved wishlist bookmarks keyed as {userId}_{propertyId}."
+    },
+    "/contactUnlocks/{unlockId}": {
+      "schema": { "$ref": "#/entities/ContactUnlock" },
+      "description": "Tenant contact unlock ledger enforcing the 5 properties per rolling 24-hour cap."
     }
   }
 }

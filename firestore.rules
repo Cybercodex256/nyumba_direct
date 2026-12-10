@@ -153,6 +153,37 @@ service cloud.firestore {
         && isValidTimestampOrIso(data.updatedAt);
     }
 
+    function isValidSavedProperty(data) {
+      return data.keys().hasAll(['userId', 'propertyId', 'savedAt'])
+        && data.keys().hasOnly(['userId', 'propertyId', 'savedAt'])
+        && isValidId(data.userId)
+        && isValidId(data.propertyId)
+        && data.userId == request.auth.uid
+        && isValidTimestampOrIso(data.savedAt);
+    }
+
+    function isValidContactUnlock(data) {
+      return data.keys().hasAll([
+          'userId', 'propertyId', 'landlordId', 'unlockedAt',
+          'unlockedAtMs', 'expiresAt', 'expiresAtMs', 'quotaWindowHours', 'source'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'propertyId', 'landlordId', 'unlockedAt',
+          'unlockedAtMs', 'expiresAt', 'expiresAtMs', 'quotaWindowHours', 'source'
+        ])
+        && isValidId(data.userId)
+        && isValidId(data.propertyId)
+        && isValidId(data.landlordId)
+        && data.userId == request.auth.uid
+        && isValidTimestampOrIso(data.unlockedAt)
+        && data.unlockedAtMs is number && data.unlockedAtMs > 0
+        && isValidTimestampOrIso(data.expiresAt)
+        && data.expiresAtMs is number
+        && data.expiresAtMs - data.unlockedAtMs == 86400000
+        && data.quotaWindowHours == 24
+        && data.source in ['cloud_function', 'firestore_fallback'];
+    }
+
     // -------------------------------------------------------------------------
     // Collection: /users/{userId}
     // -------------------------------------------------------------------------
@@ -267,6 +298,79 @@ service cloud.firestore {
             && incoming().isDeleted == true)
         );
 
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /savedProperties/{savedId} (Sprint 4 Wishlist)
+    // Deterministic key: {userId}_{propertyId}
+    // -------------------------------------------------------------------------
+    match /savedProperties/{savedId} {
+      allow get: if isValidId(savedId)
+        && isSignedIn()
+        && (
+          (savedId.size() > request.auth.uid.size() + 1
+            && savedId[0:request.auth.uid.size() + 1] == request.auth.uid + '_') ||
+          (resource != null && existing().userId == request.auth.uid)
+        );
+
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isValidId(savedId)
+        && isSignedIn()
+        && isValidSavedProperty(incoming())
+        && savedId == request.auth.uid + '_' + incoming().propertyId
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+
+      allow update: if isValidId(savedId)
+        && isSignedIn()
+        && isValidSavedProperty(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().propertyId == existing().propertyId;
+
+      allow delete: if isValidId(savedId)
+        && isSignedIn()
+        && existing().userId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /contactUnlocks/{unlockId} (Sprint 4 Anti-Scraping Quota)
+    // Deterministic key: {userId}_{propertyId}
+    // Server Cloud Function uses Admin SDK; Firestore fallback enforces strict rules.
+    // -------------------------------------------------------------------------
+    match /contactUnlocks/{unlockId} {
+      allow get: if isValidId(unlockId)
+        && isSignedIn()
+        && (
+          (unlockId.size() > request.auth.uid.size() + 1
+            && unlockId[0:request.auth.uid.size() + 1] == request.auth.uid + '_') ||
+          (resource != null && (existing().userId == request.auth.uid || isAdmin()))
+        );
+
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(unlockId)
+        && isSignedIn()
+        && isValidContactUnlock(incoming())
+        && unlockId == request.auth.uid + '_' + incoming().propertyId
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId))
+        && incoming().landlordId == get(/databases/$(database)/documents/properties/$(incoming().propertyId)).data.landlordId;
+
+      allow update: if isValidId(unlockId)
+        && isSignedIn()
+        && isValidContactUnlock(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().propertyId == existing().propertyId
+        && incoming().landlordId == existing().landlordId
+        && existing().expiresAtMs <= incoming().unlockedAtMs
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'unlockedAt', 'unlockedAtMs', 'expiresAt', 'expiresAtMs', 'source'
+        ]);
+
+      // Anti-spam invariant: tenants cannot delete unlock logs to reset their 24h cap
       allow delete: if false;
     }
   }

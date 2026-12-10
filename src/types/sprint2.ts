@@ -96,6 +96,7 @@ export interface PropertyWizardInput {
 export type AppScreenId =
   | Sprint1ScreenId
   | "tenant_browse"
+  | "saved_wishlist"
   | "my_listings"
   | "listing_wizard";
 

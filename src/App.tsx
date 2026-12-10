@@ -3,8 +3,10 @@ import { onAuthStateChanged } from "firebase/auth";
 import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import {
   ArrowLeft,
+  Bookmark,
   Building2,
   Check,
+  Clock,
   Cloud,
   Copy,
   Database,
@@ -16,6 +18,9 @@ import {
   Shield,
   ShieldAlert,
   Smartphone,
+  Unlock,
+  UserCheck,
+  UserX,
   WifiOff,
 } from "lucide-react";
 import { PhoneLoginPreview } from "./components/mobile/PhoneLoginPreview";
@@ -26,6 +31,7 @@ import { AdminVerificationPreview } from "./components/mobile/AdminVerificationP
 import { MyListingsPreview } from "./components/mobile/MyListingsPreview";
 import { ListingWizardPreview } from "./components/mobile/ListingWizardPreview";
 import { TenantBrowsePreview } from "./components/mobile/TenantBrowsePreview";
+import { SavedWishlistPreview } from "./components/mobile/SavedWishlistPreview";
 import {
   CodeInspectorPanel,
   EXPO_FILES,
@@ -59,6 +65,22 @@ import {
   verifyLiveWhatsAppOtp,
 } from "./services/nyumbaServices";
 import {
+  fetchLiveContactUnlocks,
+  fetchLiveSavedProperties,
+  getCloudFunctionUnlockUrl,
+  resolveSandboxLandlordContact,
+  saveLiveProperty,
+  unlockLiveLandlordContact,
+  unsaveLiveProperty,
+} from "./services/leadService";
+import {
+  DAILY_CONTACT_UNLOCK_LIMIT,
+  ROLLING_WINDOW_MS,
+  evaluateAndApplyUnlock,
+  evaluateRollingQuota,
+  getSavedPropertyDocId,
+} from "./utils/leadConnection";
+import {
   DISCOVERY_PAGE_SIZE,
   isActivePublicListing,
 } from "./utils/tenantDiscovery";
@@ -79,6 +101,10 @@ import {
   type PropertyStatus,
   type PropertyWizardInput,
 } from "./types/sprint2";
+import type {
+  ContactUnlockRecord,
+  SavedPropertyRecord,
+} from "./types/sprint4";
 
 const STORAGE_KEY = "nyumba_direct_sprint2_state_v1";
 const BACKEND_MODE_KEY = "nyumba_direct_backend_mode_v1";
@@ -474,6 +500,7 @@ const SCREEN_TO_FILE: Record<AppScreenId, ExpoFileId> = {
   landlord_verification: "LandlordVerificationScreen.tsx",
   admin_queue: "AdminVerificationScreen.tsx",
   tenant_browse: "TenantBrowseScreen.tsx",
+  saved_wishlist: "SavedWishlistScreen.tsx",
   my_listings: "MyListingsScreen.tsx",
   listing_wizard: "ListingWizardScreen.tsx",
 };
@@ -599,6 +626,49 @@ export default function App() {
     }
   );
 
+  const [sandboxSavedProperties, setSandboxSavedProperties] = useState<
+    SavedPropertyRecord[]
+  >(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.savedProperties)) {
+          return parsed.savedProperties as SavedPropertyRecord[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [
+      {
+        id: getSavedPropertyDocId(DEFAULT_USER.uid, "prop_ntinda_101"),
+        userId: DEFAULT_USER.uid,
+        propertyId: "prop_ntinda_101",
+        savedAt: "2026-12-08T08:00:00Z",
+      },
+    ];
+  });
+
+  const [sandboxContactUnlocks, setSandboxContactUnlocks] = useState<
+    ContactUnlockRecord[]
+  >(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.contactUnlocks)) {
+          return parsed.contactUnlocks as ContactUnlockRecord[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [sandboxNowOffsetMs, setSandboxNowOffsetMs] = useState<number>(0);
+
   // Isolated Live Render + Firebase state (never seeded with Sandbox mock records)
   const [liveUser, setLiveUser] = useState<UserProfile | null>(null);
   const [liveVerifications, setLiveVerifications] = useState<
@@ -607,6 +677,12 @@ export default function App() {
   const [liveProperties, setLiveProperties] = useState<PropertyListing[]>([]);
   const [liveBrowseProperties, setLiveBrowseProperties] = useState<
     PropertyListing[]
+  >([]);
+  const [liveSavedProperties, setLiveSavedProperties] = useState<
+    SavedPropertyRecord[]
+  >([]);
+  const [liveContactUnlocks, setLiveContactUnlocks] = useState<
+    ContactUnlockRecord[]
   >([]);
   const [liveBrowseCursor, setLiveBrowseCursor] =
     useState<QueryDocumentSnapshot<DocumentData> | null>(null);
@@ -636,6 +712,17 @@ export default function App() {
   const [listingActionError, setListingActionError] = useState<string | null>(
     null
   );
+
+  // Sprint 4 Lead Connection & Anti-Spam Quota state
+  const [togglingSavePropertyId, setTogglingSavePropertyId] = useState<
+    string | null
+  >(null);
+  const [unlockingPropertyId, setUnlockingPropertyId] = useState<string | null>(
+    null
+  );
+  const [leadUnlockError, setLeadUnlockError] = useState<string | null>(null);
+  const [authGateNotice, setAuthGateNotice] = useState<string | null>(null);
+
   const [liveAuthUid, setLiveAuthUid] = useState<string | null>(null);
   const [liveModeNotice, setLiveModeNotice] = useState<string | null>(null);
   const [rulesCopied, setRulesCopied] = useState(false);
@@ -644,9 +731,25 @@ export default function App() {
   const [headerCopied, setHeaderCopied] = useState(false);
 
   const isLiveMode = backendMode === "live";
+  const isAuthenticated = isLiveMode
+    ? Boolean(liveAuthUid && liveUser)
+    : sandboxSignedIn;
+  const effectiveNowMs = isLiveMode
+    ? Date.now()
+    : Date.now() + sandboxNowOffsetMs;
   const user = isLiveMode ? (liveUser ?? UNAUTHENTICATED_LIVE_USER) : sandboxUser;
   const verifications = isLiveMode ? liveVerifications : sandboxVerifications;
   const properties = isLiveMode ? liveProperties : sandboxProperties;
+  const savedProperties = isLiveMode
+    ? liveSavedProperties
+    : sandboxSignedIn
+      ? sandboxSavedProperties
+      : [];
+  const contactUnlocks = isLiveMode
+    ? liveContactUnlocks
+    : sandboxSignedIn
+      ? sandboxContactUnlocks
+      : [];
 
   const hydrateLiveSession = useCallback(async (uid: string) => {
     try {
@@ -655,6 +758,8 @@ export default function App() {
         setLiveUser(null);
         setLiveVerifications([]);
         setLiveProperties([]);
+        setLiveSavedProperties([]);
+        setLiveContactUnlocks([]);
         setLiveModeNotice(
           "Signed in to Firebase Auth without a Firestore user profile. Complete WhatsApp OTP login to create users/" +
             uid +
@@ -666,28 +771,33 @@ export default function App() {
       setLiveUser(profile);
       setLiveModeNotice(null);
 
-      const [vers, props, firstActivePage] = await Promise.all([
-        profile.isAdmin
-          ? fetchLiveVerifications().catch(() => [])
-          : fetchLiveUserVerifications(profile.uid).catch(() => []),
-        profile.isLandlord
-          ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
-          : Promise.resolve([]),
-        fetchLiveActivePropertiesPage({ pageSize: DISCOVERY_PAGE_SIZE }).catch(
-          () => ({
-            items: [],
-            lastDoc: null,
-            hasMore: false,
-            usedFallbackIndex: false,
-          })
-        ),
-      ]);
+      const [vers, props, firstActivePage, savedList, unlockList] =
+        await Promise.all([
+          profile.isAdmin
+            ? fetchLiveVerifications().catch(() => [])
+            : fetchLiveUserVerifications(profile.uid).catch(() => []),
+          profile.isLandlord
+            ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
+            : Promise.resolve([]),
+          fetchLiveActivePropertiesPage({ pageSize: DISCOVERY_PAGE_SIZE }).catch(
+            () => ({
+              items: [],
+              lastDoc: null,
+              hasMore: false,
+              usedFallbackIndex: false,
+            })
+          ),
+          fetchLiveSavedProperties(profile.uid).catch(() => []),
+          fetchLiveContactUnlocks(profile.uid).catch(() => []),
+        ]);
 
       setLiveVerifications(vers);
       setLiveProperties(props);
       setLiveBrowseProperties(firstActivePage.items);
       setLiveBrowseCursor(firstActivePage.lastDoc);
       setHasMoreLiveBrowse(firstActivePage.hasMore);
+      setLiveSavedProperties(savedList);
+      setLiveContactUnlocks(unlockList);
     } catch (err) {
       setLiveModeNotice(
         err instanceof Error
@@ -790,6 +900,8 @@ export default function App() {
           setLiveUser(null);
           setLiveVerifications([]);
           setLiveProperties([]);
+          setLiveSavedProperties([]);
+          setLiveContactUnlocks([]);
         }
       });
       return () => {
@@ -805,7 +917,11 @@ export default function App() {
   useEffect(() => {
     if (!isLiveMode || isAuthInitializing) return;
     if (!liveAuthUid) {
-      if (activeScreen !== "whatsapp_otp") {
+      if (
+        activeScreen !== "whatsapp_otp" &&
+        activeScreen !== "tenant_browse" &&
+        activeScreen !== "saved_wishlist"
+      ) {
         setActiveScreen("phone_login");
         setSelectedFileId(SCREEN_TO_FILE.phone_login);
       }
@@ -836,12 +952,20 @@ export default function App() {
           user: sandboxUser,
           verifications: sandboxVerifications,
           properties: sandboxProperties,
+          savedProperties: sandboxSavedProperties,
+          contactUnlocks: sandboxContactUnlocks,
         })
       );
     } catch {
       // ignore
     }
-  }, [sandboxUser, sandboxVerifications, sandboxProperties]);
+  }, [
+    sandboxUser,
+    sandboxVerifications,
+    sandboxProperties,
+    sandboxSavedProperties,
+    sandboxContactUnlocks,
+  ]);
 
   const userVerification =
     verifications.find((v) => v.userId === user.uid) ?? null;
@@ -855,8 +979,21 @@ export default function App() {
   const browseRentals = (
     isLiveMode ? liveBrowseProperties : sandboxProperties
   ).filter(isActivePublicListing);
+  const allKnownProperties = isLiveMode
+    ? liveBrowseProperties
+    : sandboxProperties;
+  const savedPropertyIds = savedProperties.map((s) => s.propertyId);
+  const quotaSummary = evaluateRollingQuota(
+    contactUnlocks,
+    effectiveNowMs,
+    DAILY_CONTACT_UNLOCK_LIMIT
+  );
 
   const navigateScreen = (screen: AppScreenId) => {
+    setLeadUnlockError(null);
+    if (screen !== "phone_login" && screen !== "whatsapp_otp") {
+      setAuthGateNotice(null);
+    }
     setActiveScreen(screen);
     setSelectedFileId(SCREEN_TO_FILE[screen]);
     if (screen === "tenant_browse" && isLiveMode) {
@@ -931,29 +1068,35 @@ export default function App() {
         setAdminError(null);
         setListingActionError(null);
 
-        const [liveVers, liveProps, firstActivePage] = await Promise.all([
-          profile.isAdmin
-            ? fetchLiveVerifications().catch(() => [])
-            : fetchLiveUserVerifications(profile.uid).catch(() => []),
-          profile.isLandlord
-            ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
-            : Promise.resolve([]),
-          fetchLiveActivePropertiesPage({ pageSize: DISCOVERY_PAGE_SIZE }).catch(
-            () => ({
+        const [liveVers, liveProps, firstActivePage, savedList, unlockList] =
+          await Promise.all([
+            profile.isAdmin
+              ? fetchLiveVerifications().catch(() => [])
+              : fetchLiveUserVerifications(profile.uid).catch(() => []),
+            profile.isLandlord
+              ? fetchLiveLandlordProperties(profile.uid).catch(() => [])
+              : Promise.resolve([]),
+            fetchLiveActivePropertiesPage({
+              pageSize: DISCOVERY_PAGE_SIZE,
+            }).catch(() => ({
               items: [],
               lastDoc: null,
               hasMore: false,
               usedFallbackIndex: false,
-            })
-          ),
-        ]);
+            })),
+            fetchLiveSavedProperties(profile.uid).catch(() => []),
+            fetchLiveContactUnlocks(profile.uid).catch(() => []),
+          ]);
 
         setLiveVerifications(liveVers);
         setLiveProperties(liveProps);
         setLiveBrowseProperties(firstActivePage.items);
         setLiveBrowseCursor(firstActivePage.lastDoc);
         setHasMoreLiveBrowse(firstActivePage.hasMore);
+        setLiveSavedProperties(savedList);
+        setLiveContactUnlocks(unlockList);
         setIsVerifyingOtp(false);
+        setAuthGateNotice(null);
         navigateScreen("profile_roles");
       } catch (err) {
         const msg =
@@ -1010,6 +1153,7 @@ export default function App() {
       updatedAt: new Date().toISOString(),
     }));
     setSandboxSignedIn(true);
+    setAuthGateNotice(null);
     setIsVerifyingOtp(false);
     setOtpToastVisible(false);
     navigateScreen("profile_roles");
@@ -1535,9 +1679,136 @@ export default function App() {
     await handleTogglePropertyStatus(FOREIGN_PROPERTY_SEED.id, "rented");
   };
 
+  // Sprint 4 (US-401): Toggle Save / Unsave Property to Tenant Wishlist
+  const handleToggleSaveProperty = async (property: PropertyListing) => {
+    if (!isAuthenticated) {
+      setAuthGateNotice("Sign in via WhatsApp OTP to save properties to your wishlist.");
+      navigateScreen("phone_login");
+      return;
+    }
+
+    setTogglingSavePropertyId(property.id);
+    try {
+      const alreadySaved = savedProperties.some(
+        (item) => item.propertyId === property.id
+      );
+
+      if (isLiveMode) {
+        if (alreadySaved) {
+          await unsaveLiveProperty(user.uid, property.id);
+          setLiveSavedProperties((prev) =>
+            prev.filter((item) => item.propertyId !== property.id)
+          );
+        } else {
+          const saved = await saveLiveProperty(user.uid, property.id);
+          setLiveSavedProperties((prev) => [
+            saved,
+            ...prev.filter((item) => item.propertyId !== property.id),
+          ]);
+        }
+        return;
+      }
+
+      await new Promise((r) => setTimeout(r, 140));
+      if (faultMode === "offline") {
+        setLeadUnlockError("Network offline. Could not update your saved wishlist.");
+        return;
+      }
+
+      if (alreadySaved) {
+        setSandboxSavedProperties((prev) =>
+          prev.filter((item) => item.propertyId !== property.id)
+        );
+      } else {
+        const record: SavedPropertyRecord = {
+          id: getSavedPropertyDocId(user.uid, property.id),
+          userId: user.uid,
+          propertyId: property.id,
+          savedAt: new Date(effectiveNowMs).toISOString(),
+        };
+        setSandboxSavedProperties((prev) => [
+          record,
+          ...prev.filter((item) => item.propertyId !== property.id),
+        ]);
+      }
+    } catch (err) {
+      setLeadUnlockError(
+        err instanceof Error ? err.message : "Could not update saved wishlist."
+      );
+    } finally {
+      setTogglingSavePropertyId(null);
+    }
+  };
+
+  // Sprint 4 (US-402): Unlock Landlord Contact with 24h Rolling Quota + Idempotency
+  const handleUnlockLandlordContact = async (property: PropertyListing) => {
+    if (!isAuthenticated) {
+      setAuthGateNotice(
+        "Sign in via WhatsApp OTP to unlock verified landlord contacts."
+      );
+      navigateScreen("phone_login");
+      return;
+    }
+
+    setLeadUnlockError(null);
+    setUnlockingPropertyId(property.id);
+    try {
+      if (isLiveMode) {
+        const result = await unlockLiveLandlordContact({
+          userId: user.uid,
+          property,
+        });
+        setLiveContactUnlocks((prev) => [
+          result.unlock,
+          ...prev.filter((item) => item.propertyId !== property.id),
+        ]);
+        return;
+      }
+
+      await new Promise((r) => setTimeout(r, 240));
+      if (faultMode === "offline") {
+        throw new Error(
+          "Unable to reach lead verification service while offline."
+        );
+      }
+
+      const landlordContact = resolveSandboxLandlordContact(
+        property.landlordId,
+        sandboxUser
+      );
+
+      const { nextRecords } = evaluateAndApplyUnlock({
+        existingRecords: sandboxContactUnlocks,
+        userId: user.uid,
+        propertyId: property.id,
+        landlordId: property.landlordId,
+        landlordContact,
+        source: "sandbox",
+        nowMs: effectiveNowMs,
+        limit: DAILY_CONTACT_UNLOCK_LIMIT,
+      });
+
+      setSandboxContactUnlocks(nextRecords);
+    } catch (err) {
+      setLeadUnlockError(
+        err instanceof Error
+          ? err.message
+          : "Unable to unlock landlord contact right now."
+      );
+    } finally {
+      setUnlockingPropertyId(null);
+    }
+  };
+
+  const handleRequireSignIn = (reason: string) => {
+    setAuthGateNotice(reason);
+    navigateScreen("phone_login");
+  };
+
   const handleSignOut = async () => {
     setLiveModeNotice(null);
     setAdminError(null);
+    setLeadUnlockError(null);
     if (backendMode === "live") {
       await signOutLiveUser().catch(() => {});
       setLiveAuthUid(null);
@@ -1545,6 +1816,8 @@ export default function App() {
       setLiveVerifications([]);
       setLiveProperties([]);
       setLiveBrowseProperties([]);
+      setLiveSavedProperties([]);
+      setLiveContactUnlocks([]);
       setLiveBrowseCursor(null);
       setHasMoreLiveBrowse(false);
     } else {
@@ -1562,6 +1835,18 @@ export default function App() {
     setSandboxUser(DEFAULT_USER);
     setSandboxVerifications(INITIAL_VERIFICATIONS);
     setSandboxProperties(INITIAL_PROPERTIES);
+    setSandboxSavedProperties([
+      {
+        id: getSavedPropertyDocId(DEFAULT_USER.uid, "prop_ntinda_101"),
+        userId: DEFAULT_USER.uid,
+        propertyId: "prop_ntinda_101",
+        savedAt: "2026-12-08T08:00:00Z",
+      },
+    ]);
+    setSandboxContactUnlocks([]);
+    setSandboxNowOffsetMs(0);
+    setLeadUnlockError(null);
+    setAuthGateNotice(null);
     setEditingListing(null);
     setListingActionError(null);
     setAdminError(null);
@@ -1678,10 +1963,11 @@ export default function App() {
                 390px · Kampala Direct
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1 bg-white border border-[#E6E4DD] rounded-xl p-1">
+            <div className="grid grid-cols-3 gap-1 bg-white border border-[#E6E4DD] rounded-xl p-1">
               {(
                 [
                   { id: "tenant_browse", label: "Browse" },
+                  { id: "saved_wishlist", label: "Saved" },
                   { id: "profile_roles", label: "Roles" },
                   { id: "my_listings", label: "Listings" },
                   { id: "listing_wizard", label: "Wizard" },
@@ -1760,13 +2046,27 @@ export default function App() {
               ) : (
                 <>
                   {activeScreen === "phone_login" && (
-                    <PhoneLoginPreview
-                      initialPhone={pendingPhone}
-                      isLoading={isSendingOtp}
-                      errorMessage={loginError}
-                      onDismissError={() => setLoginError(null)}
-                      onSubmit={handleRequestOtp}
-                    />
+                    <div className="flex flex-col min-h-full">
+                      {authGateNotice && (
+                        <div className="mx-4 mt-3 bg-[#E6F4EC] border border-[#0F5132]/30 rounded-xl px-3 py-2 text-[12px] text-[#0F5132] font-medium flex items-center justify-between gap-2 shrink-0">
+                          <span>{authGateNotice}</span>
+                          <button
+                            type="button"
+                            onClick={() => navigateScreen("tenant_browse")}
+                            className="text-[11px] font-bold underline shrink-0"
+                          >
+                            Back to Browse
+                          </button>
+                        </div>
+                      )}
+                      <PhoneLoginPreview
+                        initialPhone={pendingPhone}
+                        isLoading={isSendingOtp}
+                        errorMessage={loginError}
+                        onDismissError={() => setLoginError(null)}
+                        onSubmit={handleRequestOtp}
+                      />
+                    </div>
                   )}
 
                   {activeScreen === "whatsapp_otp" && (
@@ -1795,12 +2095,18 @@ export default function App() {
                       pendingAdminCount={pendingAdminCount}
                       listingCount={myVisibleProperties.length}
                       activeRentalCount={browseRentals.length}
+                      savedCount={savedProperties.length}
+                      remainingQuota={quotaSummary.remainingQuota}
+                      dailyLimit={quotaSummary.dailyLimit}
                       isSwitchingRole={isSwitchingRole}
                       isSavingName={isSavingName}
                       onSwitchMode={handleSwitchMode}
                       onUpdateFullName={handleUpdateName}
                       onNavigateBrowseRentals={() =>
                         navigateScreen("tenant_browse")
+                      }
+                      onNavigateWishlist={() =>
+                        navigateScreen("saved_wishlist")
                       }
                       onNavigateVerification={() =>
                         navigateScreen("landlord_verification")
@@ -1827,13 +2133,54 @@ export default function App() {
                       }
                       hasMoreRemote={isLiveMode ? hasMoreLiveBrowse : false}
                       errorMessage={isLiveMode ? liveBrowseError : null}
+                      isAuthenticated={isAuthenticated}
+                      savedPropertyIds={savedPropertyIds}
+                      contactUnlocks={contactUnlocks}
+                      quotaSummary={quotaSummary}
+                      nowMs={effectiveNowMs}
+                      togglingSavePropertyId={togglingSavePropertyId}
+                      unlockingPropertyId={unlockingPropertyId}
+                      unlockError={leadUnlockError}
+                      onToggleSave={handleToggleSaveProperty}
+                      onUnlockContact={handleUnlockLandlordContact}
+                      onOpenWishlist={() => navigateScreen("saved_wishlist")}
+                      onRequireSignIn={handleRequireSignIn}
+                      onDismissUnlockError={() => setLeadUnlockError(null)}
                       onRefresh={
                         isLiveMode ? refreshLiveBrowseProperties : undefined
                       }
                       onLoadMoreRemote={
                         isLiveMode ? loadMoreLiveBrowseProperties : undefined
                       }
-                      onBack={() => navigateScreen("profile_roles")}
+                      onBack={() =>
+                        navigateScreen(
+                          isAuthenticated ? "profile_roles" : "phone_login"
+                        )
+                      }
+                    />
+                  )}
+
+                  {activeScreen === "saved_wishlist" && (
+                    <SavedWishlistPreview
+                      listings={allKnownProperties}
+                      savedRecords={savedProperties}
+                      isAuthenticated={isAuthenticated}
+                      contactUnlocks={contactUnlocks}
+                      quotaSummary={quotaSummary}
+                      nowMs={effectiveNowMs}
+                      togglingPropertyId={togglingSavePropertyId}
+                      unlockingPropertyId={unlockingPropertyId}
+                      unlockError={leadUnlockError}
+                      onToggleSave={handleToggleSaveProperty}
+                      onUnlockContact={handleUnlockLandlordContact}
+                      onRequireSignIn={handleRequireSignIn}
+                      onDismissUnlockError={() => setLeadUnlockError(null)}
+                      onExploreRentals={() => navigateScreen("tenant_browse")}
+                      onBack={() =>
+                        navigateScreen(
+                          isAuthenticated ? "profile_roles" : "tenant_browse"
+                        )
+                      }
                     />
                   )}
 
@@ -2101,7 +2448,7 @@ export default function App() {
               ))}
             </div>
 
-            {/* Sprint 2 QA Controls */}
+            {/* Sprint 2 & Sprint 4 QA Controls */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -2125,6 +2472,51 @@ export default function App() {
                 className="h-9 px-2.5 rounded-lg border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#FEF2F2] hover:border-[#FECACA] text-[11px] font-semibold text-[#475569] hover:text-[#B91C1C] transition-colors truncate"
               >
                 Test Ownership Guard
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isLiveMode}
+                onClick={() => {
+                  setSandboxSignedIn((prev) => !prev);
+                  setLeadUnlockError(null);
+                  setAuthGateNotice(null);
+                }}
+                className={`h-9 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  isLiveMode ? "opacity-60 cursor-not-allowed " : ""
+                }${
+                  isAuthenticated
+                    ? "bg-[#E6F4EC] border-[#0F5132]/30 text-[#0F5132]"
+                    : "bg-[#FEF3C7] border-[#D97706] text-[#6E3900]"
+                }`}
+              >
+                {isAuthenticated ? (
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <UserX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {isAuthenticated ? "Tenant Signed In" : "Guest (Auth Gate)"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isLiveMode}
+                onClick={() => {
+                  setSandboxNowOffsetMs((prev) => prev + ROLLING_WINDOW_MS + 1000);
+                  setLeadUnlockError(null);
+                }}
+                className={`h-9 px-2.5 rounded-lg border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#E6F4EC] text-[11px] font-semibold text-[#0F5132] flex items-center justify-center gap-1.5 transition-colors ${
+                  isLiveMode ? "opacity-60 cursor-not-allowed" : ""
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate font-mono tabular-nums">
+                  +24h ({quotaSummary.remainingQuota}/{quotaSummary.dailyLimit})
+                </span>
               </button>
             </div>
 
@@ -2235,7 +2627,7 @@ export default function App() {
                     React Native + Expo NativeWind Components
                   </h1>
                   <p className="text-[13px] text-[#475569] mt-1">
-                    Sprint 1 Auth &amp; KYC, Sprint 2 Property Listing Engine, and Sprint 3 Paginated Tenant Discovery (List &amp; Map Views).
+                    Sprint 1 Auth &amp; KYC, Sprint 2 Property Listing Engine, Sprint 3 Paginated Tenant Discovery, and Sprint 4 Lead Connection &amp; Anti-Spam Guardrails.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-[#475569] shrink-0">
@@ -2255,6 +2647,30 @@ export default function App() {
 
           {rightTab === "state" && (
             <div className="flex flex-col gap-4">
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <Bookmark className="w-4 h-4 text-[#0F5132]" />
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">
+                    Firestore: savedProperties ({savedProperties.length})
+                  </h2>
+                </div>
+                <pre className="bg-[#0F172A] text-[#F8FAFC] rounded-xl p-4 text-[12px] font-mono overflow-x-auto leading-[20px]">
+                  {JSON.stringify(savedProperties, null, 2)}
+                </pre>
+              </div>
+
+              <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <Unlock className="w-4 h-4 text-[#D97706]" />
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">
+                    Firestore: contactUnlocks ({quotaSummary.usedQuota}/{quotaSummary.dailyLimit} active in 24h)
+                  </h2>
+                </div>
+                <pre className="bg-[#0F172A] text-[#F8FAFC] rounded-xl p-4 text-[12px] font-mono overflow-x-auto leading-[20px]">
+                  {JSON.stringify(contactUnlocks, null, 2)}
+                </pre>
+              </div>
+
               <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <Building2 className="w-4 h-4 text-[#0F5132]" />
@@ -2297,10 +2713,10 @@ export default function App() {
             <div className="bg-white border border-[#E6E4DD] rounded-2xl p-6 flex flex-col gap-5">
               <div>
                 <h2 className="text-[20px] font-bold text-[#0F172A] mb-1">
-                  Wired Backend Endpoints &amp; Sprint 2 Architecture
+                  Wired Backend Endpoints &amp; Sprint 1–4 Architecture
                 </h2>
                 <p className="text-[14px] text-[#475569]">
-                  Firebase Auth persistence, Render Neonize OTP Worker, Cloudinary media storage, and OpenStreetMap/Leaflet pin picking.
+                  Firebase Auth persistence, Render Neonize OTP Worker, Cloudinary media storage, OpenStreetMap/Leaflet discovery, and 24h Rolling Quota Cloud Function ({getCloudFunctionUnlockUrl() ? "Cloud Function Configured" : "Spark Firestore Fallback Active"}).
                 </p>
               </div>
 

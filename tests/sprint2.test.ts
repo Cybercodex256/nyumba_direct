@@ -157,16 +157,23 @@ describe("Sprint 2: Firestore Security Rules & Blueprint Integrity", () => {
   });
 
   it("keeps firebase-blueprint.json synchronized with Sprint 1 and Sprint 2 entities", () => {
-    assert.deepEqual(Object.keys(blueprint.entities), [
+    for (const entity of [
       "UserProfile",
       "LandlordVerification",
       "PropertyListing",
-    ]);
-    assert.deepEqual(Object.keys(blueprint.firestore), [
+    ]) {
+      assert.ok(entity in blueprint.entities, `Missing entity ${entity}`);
+    }
+    for (const collectionPath of [
       "/users/{userId}",
       "/landlordVerifications/{verificationId}",
       "/properties/{propertyId}",
-    ]);
+    ]) {
+      assert.ok(
+        collectionPath in blueprint.firestore,
+        `Missing path ${collectionPath}`
+      );
+    }
   });
 });
 

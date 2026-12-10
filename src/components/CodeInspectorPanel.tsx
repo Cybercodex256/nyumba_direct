@@ -10,18 +10,24 @@ import adminVerificationCode from "../../expo/src/screens/AdminVerificationScree
 import myListingsCode from "../../expo/src/screens/MyListingsScreen.tsx?raw";
 import listingWizardCode from "../../expo/src/screens/ListingWizardScreen.tsx?raw";
 import tenantBrowseCode from "../../expo/src/screens/TenantBrowseScreen.tsx?raw";
+import savedWishlistCode from "../../expo/src/screens/SavedWishlistScreen.tsx?raw";
+import propertyDetailModalCode from "../../expo/src/components/PropertyDetailModal.tsx?raw";
 import tenantDiscoveryMapWebViewCode from "../../expo/src/components/TenantDiscoveryMapWebView.tsx?raw";
 import leafletMapWebViewCode from "../../expo/src/components/LeafletMapPickerWebView.tsx?raw";
 import firebaseConfigCode from "../../expo/src/config/firebase.ts?raw";
 import authServiceCode from "../../expo/src/services/authService.ts?raw";
 import propertyServiceCode from "../../expo/src/services/propertyService.ts?raw";
+import leadServiceCode from "../../expo/src/services/leadService.ts?raw";
 import locationServiceCode from "../../expo/src/services/locationService.ts?raw";
 import cloudinaryServiceCode from "../../expo/src/services/cloudinaryService.ts?raw";
 import documentPickerCode from "../../expo/src/hooks/useDocumentPicker.ts?raw";
 import imageCompressorCode from "../../expo/src/hooks/useImageCompressor.ts?raw";
 import tenantDiscoveryUtilsCode from "../../expo/src/utils/tenantDiscovery.ts?raw";
+import leadConnectionUtilsCode from "../../expo/src/utils/leadConnection.ts?raw";
 import authTypesCode from "../../expo/src/types/auth.ts?raw";
 import propertyTypesCode from "../../expo/src/types/property.ts?raw";
+import sprint4TypesCode from "../../expo/src/types/sprint4.ts?raw";
+import cloudFunctionsIndexCode from "../../functions/src/index.ts?raw";
 import tailwindConfigCode from "../../expo/tailwind.config.js?raw";
 import metroConfigCode from "../../expo/metro.config.js?raw";
 import expoPackageJsonCode from "../../expo/package.json?raw";
@@ -39,20 +45,26 @@ export type ExpoFileId =
   | "LandlordVerificationScreen.tsx"
   | "AdminVerificationScreen.tsx"
   | "TenantBrowseScreen.tsx"
+  | "SavedWishlistScreen.tsx"
   | "MyListingsScreen.tsx"
   | "ListingWizardScreen.tsx"
+  | "components/PropertyDetailModal.tsx"
   | "components/TenantDiscoveryMapWebView.tsx"
   | "components/LeafletMapPickerWebView.tsx"
   | "config/firebase.ts"
   | "services/authService.ts"
   | "services/propertyService.ts"
+  | "services/leadService.ts"
   | "services/locationService.ts"
   | "services/cloudinaryService.ts"
   | "hooks/useDocumentPicker.ts"
   | "hooks/useImageCompressor.ts"
   | "utils/tenantDiscovery.ts"
+  | "utils/leadConnection.ts"
   | "types/auth.ts"
   | "types/property.ts"
+  | "types/sprint4.ts"
+  | "functions/src/index.ts"
   | "firestore.rules"
   | "firestore.sprint1.rules"
   | "firestore.indexes.json"
@@ -111,6 +123,12 @@ export const EXPO_FILES: Array<{
     code: tenantBrowseCode,
   },
   {
+    id: "SavedWishlistScreen.tsx",
+    path: "src/screens/SavedWishlistScreen.tsx",
+    label: "SavedWishlistScreen.tsx",
+    code: savedWishlistCode,
+  },
+  {
     id: "MyListingsScreen.tsx",
     path: "src/screens/MyListingsScreen.tsx",
     label: "MyListingsScreen.tsx",
@@ -121,6 +139,12 @@ export const EXPO_FILES: Array<{
     path: "src/screens/ListingWizardScreen.tsx",
     label: "ListingWizardScreen.tsx",
     code: listingWizardCode,
+  },
+  {
+    id: "components/PropertyDetailModal.tsx",
+    path: "src/components/PropertyDetailModal.tsx",
+    label: "PropertyDetailModal.tsx",
+    code: propertyDetailModalCode,
   },
   {
     id: "components/TenantDiscoveryMapWebView.tsx",
@@ -153,6 +177,12 @@ export const EXPO_FILES: Array<{
     code: propertyServiceCode,
   },
   {
+    id: "services/leadService.ts",
+    path: "src/services/leadService.ts",
+    label: "services/leadService.ts",
+    code: leadServiceCode,
+  },
+  {
     id: "services/locationService.ts",
     path: "src/services/locationService.ts",
     label: "services/locationService.ts",
@@ -183,6 +213,12 @@ export const EXPO_FILES: Array<{
     code: tenantDiscoveryUtilsCode,
   },
   {
+    id: "utils/leadConnection.ts",
+    path: "src/utils/leadConnection.ts",
+    label: "utils/leadConnection.ts",
+    code: leadConnectionUtilsCode,
+  },
+  {
     id: "types/auth.ts",
     path: "src/types/auth.ts",
     label: "types/auth.ts",
@@ -193,6 +229,18 @@ export const EXPO_FILES: Array<{
     path: "src/types/property.ts",
     label: "types/property.ts",
     code: propertyTypesCode,
+  },
+  {
+    id: "types/sprint4.ts",
+    path: "src/types/sprint4.ts",
+    label: "types/sprint4.ts",
+    code: sprint4TypesCode,
+  },
+  {
+    id: "functions/src/index.ts",
+    path: "functions/src/index.ts",
+    label: "functions/src/index.ts",
+    code: cloudFunctionsIndexCode,
   },
   {
     id: "firestore.rules",

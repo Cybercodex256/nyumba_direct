@@ -1,0 +1,48 @@
+﻿Sprint 4 Specification: Lead Connection & Anti-Spam Guardrails (V2)
+Sprint: 4 of 5 (2 Weeks)
+Project Owner / Lead Developer: Kamugisha Edwin
+Prerequisite: Sprint 3 Exit Gate signed off
+Agreed Stack: React Native, Firebase (Cloud Firestore, Cloud Functions)
+
+
+________________
+
+
+1. Sprint Goal & Scope
+Enable tenants in React Native to inspect full property details, save listings to a wishlist, and contact landlords directly via phone call or pre-filled WhatsApp message, while enforcing a 24-hour rolling contact-unlock quota in Firebase Cloud Functions to stop broker scraping.
+In Scope
+* Property Detail Screen: Full photos, description, UGX price & billing cycle, utility/security tags, parish/zone & map preview, and verified landlord indicator.
+* Saved / Wishlist: Save and unsave properties in Firestore (savedProperties/{userId}_{propertyId}) and view saved listings in a dedicated tab/screen.
+* Direct Contact & Anti-Scraping Quota:
+   * Unlocking a landlord's contact runs through a Cloud Function that checks prior unlocks for that property (idempotent—re-opening an already unlocked property does not consume extra daily quota) and enforces the rolling 24-hour unlock limit in contactUnlocks.
+   * Supports direct phone dialer (tel:) and a pre-filled WhatsApp deep link (https://wa.me/...) containing the listing title, reference ID, and UGX price.
+Out of Scope
+* In-app real-time chat or mobile money payments.
+
+
+________________
+
+
+2. User Stories & Acceptance Criteria
+US-401: Property Details & Saved Wishlist
+* Given a tenant opens a listing detail screen, when they tap Save/Wishlist, then the listing is saved in Firestore and persists across app restarts; tapping again removes it.
+US-402: Landlord Contact Unlock, WhatsApp Link & Daily Cap
+* Given an authenticated tenant has remaining daily contact unlocks, when they unlock a landlord's contact, then the unlock is logged in Firestore and direct call + pre-filled WhatsApp options become available.
+* Given a tenant re-opens a property they already unlocked within 24 hours, when viewing contact options, then they can access it without losing additional daily quota.
+* Given a tenant reaches the 24-hour unlock cap, when attempting to unlock a new property contact, then the Cloud Function rejects the request and the app shows a clear daily limit message.
+
+
+________________
+
+
+3. Continuous Testing & QA (Shift-Left)
+* Quota & Idempotency: Test unlock count up to limit, block on limit + 1, 24-hour rolling reset behavior, and zero extra quota charge on repeat views of an unlocked property.
+* Deep Links & Auth: Verify tel: and wa.me URL encoding on Android/iOS and ensure unauthenticated users are prompted to sign in before unlocking.
+
+
+________________
+
+
+4. Sprint 4 Exit Gate (Project Owner Sign-Off: Kamugisha Edwin)
+* Property details, wishlist, WhatsApp/call triggers, and Cloud Function unlock quotas pass QA.
+* Approved by Kamugisha Edwin to advance to Sprint 5.

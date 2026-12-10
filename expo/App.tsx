@@ -29,6 +29,17 @@ import {
   togglePropertyLifecycleStatus,
   updatePropertyListing,
 } from "./src/services/propertyService";
+import {
+  fetchContactUnlocks,
+  fetchSavedProperties,
+  removePropertyFromWishlist,
+  savePropertyToWishlist,
+  unlockLandlordContact,
+} from "./src/services/leadService";
+import {
+  DAILY_CONTACT_UNLOCK_LIMIT,
+  evaluateRollingQuota,
+} from "./src/utils/leadConnection";
 import { DISCOVERY_PAGE_SIZE } from "./src/utils/tenantDiscovery";
 import { PhoneLoginScreen } from "./src/screens/PhoneLoginScreen";
 import { WhatsAppOtpScreen } from "./src/screens/WhatsAppOtpScreen";
@@ -38,6 +49,7 @@ import { AdminVerificationScreen } from "./src/screens/AdminVerificationScreen";
 import { MyListingsScreen } from "./src/screens/MyListingsScreen";
 import { ListingWizardScreen } from "./src/screens/ListingWizardScreen";
 import { TenantBrowseScreen } from "./src/screens/TenantBrowseScreen";
+import { SavedWishlistScreen } from "./src/screens/SavedWishlistScreen";
 import type {
   ActiveRoleMode,
   LandlordVerificationPayload,
@@ -52,6 +64,10 @@ import type {
   PropertyStatus,
   PropertyWizardInput,
 } from "./src/types/property";
+import type {
+  ContactUnlockRecord,
+  SavedPropertyRecord,
+} from "./src/types/sprint4";
 
 type ScreenRoute =
   | "phone_login"
@@ -60,6 +76,7 @@ type ScreenRoute =
   | "landlord_verification"
   | "admin_queue"
   | "tenant_browse"
+  | "saved_wishlist"
   | "my_listings"
   | "listing_wizard";
 
@@ -107,6 +124,21 @@ export default function App() {
     null
   );
 
+  // Sprint 4: Saved Wishlist & Lead Connection Quota State
+  const [savedProperties, setSavedProperties] = useState<SavedPropertyRecord[]>(
+    []
+  );
+  const [contactUnlocks, setContactUnlocks] = useState<ContactUnlockRecord[]>(
+    []
+  );
+  const [togglingSavePropertyId, setTogglingSavePropertyId] = useState<
+    string | null
+  >(null);
+  const [unlockingPropertyId, setUnlockingPropertyId] = useState<string | null>(
+    null
+  );
+  const [leadUnlockError, setLeadUnlockError] = useState<string | null>(null);
+
   const loadUserContext = useCallback(async (uid: string, fallbackPhone?: string | null) => {
     const userSnap = await getDoc(doc(db, "users", uid));
     if (!userSnap.exists()) {
@@ -136,7 +168,14 @@ export default function App() {
     const profile = { uid, ...(userSnap.data() as Omit<UserProfile, "uid">) };
     setUser(profile);
 
-    const [userVer, landlordListings, queue, firstBrowsePage] = await Promise.all([
+    const [
+      userVer,
+      landlordListings,
+      queue,
+      firstBrowsePage,
+      savedList,
+      unlockList,
+    ] = await Promise.all([
       fetchUserLatestVerification(uid).catch(() => null),
       profile.isLandlord
         ? fetchLandlordProperties(uid).catch(() => [])
@@ -150,6 +189,8 @@ export default function App() {
         hasMore: false,
         usedFallbackIndex: false,
       })),
+      fetchSavedProperties(uid).catch(() => []),
+      fetchContactUnlocks(uid).catch(() => []),
     ]);
 
     setLatestVerification(userVer);
@@ -158,6 +199,8 @@ export default function App() {
     setBrowseProperties(firstBrowsePage.items);
     setBrowseCursor(firstBrowsePage.lastDoc);
     setHasMoreBrowse(firstBrowsePage.hasMore);
+    setSavedProperties(savedList);
+    setContactUnlocks(unlockList);
     setScreen("profile_roles");
   }, []);
 
@@ -221,6 +264,8 @@ export default function App() {
           setBrowseProperties([]);
           setBrowseCursor(null);
           setHasMoreBrowse(false);
+          setSavedProperties([]);
+          setContactUnlocks([]);
           setAdminQueue([]);
           setScreen("phone_login");
         }
@@ -493,6 +538,67 @@ export default function App() {
     }
   };
 
+  const handleToggleSaveProperty = async (property: PropertyListing) => {
+    if (!user) {
+      setLoginError("Sign in via WhatsApp OTP to save properties to your wishlist.");
+      setScreen("phone_login");
+      return;
+    }
+    setTogglingSavePropertyId(property.id);
+    try {
+      const alreadySaved = savedProperties.some(
+        (s) => s.propertyId === property.id
+      );
+      if (alreadySaved) {
+        await removePropertyFromWishlist(user.uid, property.id);
+        setSavedProperties((prev) =>
+          prev.filter((s) => s.propertyId !== property.id)
+        );
+      } else {
+        const record = await savePropertyToWishlist(user.uid, property.id);
+        setSavedProperties((prev) => [
+          record,
+          ...prev.filter((s) => s.propertyId !== property.id),
+        ]);
+      }
+    } finally {
+      setTogglingSavePropertyId(null);
+    }
+  };
+
+  const handleUnlockLandlordContact = async (property: PropertyListing) => {
+    if (!user) {
+      setLoginError("Sign in via WhatsApp OTP to unlock landlord contacts.");
+      setScreen("phone_login");
+      return;
+    }
+    setLeadUnlockError(null);
+    setUnlockingPropertyId(property.id);
+    try {
+      const result = await unlockLandlordContact({
+        userId: user.uid,
+        property,
+      });
+      setContactUnlocks((prev) => [
+        result.unlock,
+        ...prev.filter((u) => u.propertyId !== property.id),
+      ]);
+    } catch (err) {
+      setLeadUnlockError(
+        err instanceof Error
+          ? err.message
+          : "Unable to unlock landlord contact right now."
+      );
+    } finally {
+      setUnlockingPropertyId(null);
+    }
+  };
+
+  const handleRequireSignIn = (reason: string) => {
+    setLoginError(reason);
+    setScreen("phone_login");
+  };
+
   const handleSignOut = async () => {
     await signOutUser();
     setUser(null);
@@ -501,6 +607,9 @@ export default function App() {
     setBrowseProperties([]);
     setBrowseCursor(null);
     setHasMoreBrowse(false);
+    setSavedProperties([]);
+    setContactUnlocks([]);
+    setLeadUnlockError(null);
     setEditingListing(null);
     setScreen("phone_login");
   };
@@ -508,6 +617,13 @@ export default function App() {
   const verificationStatus: VerificationStatus = user?.isLandlord
     ? "approved"
     : latestVerification?.status ?? "unverified";
+
+  const quotaSummary = evaluateRollingQuota(
+    contactUnlocks,
+    Date.now(),
+    DAILY_CONTACT_UNLOCK_LIMIT
+  );
+  const savedPropertyIds = savedProperties.map((s) => s.propertyId);
 
   if (initializing) {
     return (
@@ -557,6 +673,9 @@ export default function App() {
           }
           listingCount={properties.filter((p) => !p.isDeleted).length}
           activeRentalCount={browseProperties.length}
+          savedCount={savedProperties.length}
+          remainingQuota={quotaSummary.remainingQuota}
+          dailyLimit={quotaSummary.dailyLimit}
           isSwitchingRole={isSwitchingRole}
           isSavingName={isSavingName}
           onSwitchMode={handleSwitchMode}
@@ -564,6 +683,12 @@ export default function App() {
           onNavigateBrowseRentals={() => {
             setScreen("tenant_browse");
             void refreshBrowseProperties();
+          }}
+          onNavigateWishlist={() => {
+            setScreen("saved_wishlist");
+            if (browseProperties.length === 0) {
+              void refreshBrowseProperties();
+            }
           }}
           onNavigateVerification={() => setScreen("landlord_verification")}
           onNavigateAdminQueue={async () => {
@@ -591,9 +716,43 @@ export default function App() {
           isLoadingMore={isLoadingMoreBrowse}
           hasMoreRemote={hasMoreBrowse}
           errorMessage={browseError}
+          isAuthenticated={Boolean(user)}
+          savedPropertyIds={savedPropertyIds}
+          contactUnlocks={contactUnlocks}
+          quotaSummary={quotaSummary}
+          togglingSavePropertyId={togglingSavePropertyId}
+          unlockingPropertyId={unlockingPropertyId}
+          unlockError={leadUnlockError}
+          onToggleSave={handleToggleSaveProperty}
+          onUnlockContact={handleUnlockLandlordContact}
+          onOpenWishlist={() => setScreen("saved_wishlist")}
+          onRequireSignIn={handleRequireSignIn}
+          onDismissUnlockError={() => setLeadUnlockError(null)}
           onRefresh={refreshBrowseProperties}
           onLoadMoreRemote={loadMoreBrowseProperties}
-          onBack={() => setScreen("profile_roles")}
+          onBack={() => setScreen(user ? "profile_roles" : "phone_login")}
+        />
+      )}
+
+      {screen === "saved_wishlist" && (
+        <SavedWishlistScreen
+          listings={browseProperties}
+          savedRecords={savedProperties}
+          isAuthenticated={Boolean(user)}
+          contactUnlocks={contactUnlocks}
+          quotaSummary={quotaSummary}
+          togglingPropertyId={togglingSavePropertyId}
+          unlockingPropertyId={unlockingPropertyId}
+          unlockError={leadUnlockError}
+          onToggleSave={handleToggleSaveProperty}
+          onUnlockContact={handleUnlockLandlordContact}
+          onRequireSignIn={handleRequireSignIn}
+          onDismissUnlockError={() => setLeadUnlockError(null)}
+          onExploreRentals={() => {
+            setScreen("tenant_browse");
+            void refreshBrowseProperties();
+          }}
+          onBack={() => setScreen(user ? "profile_roles" : "tenant_browse")}
         />
       )}
 

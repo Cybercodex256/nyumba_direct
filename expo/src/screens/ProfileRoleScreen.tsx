@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   BadgeCheck,
+  Bookmark,
   Building2,
   ChevronRight,
   Clock,
@@ -38,11 +39,15 @@ export interface ProfileRoleScreenProps {
   pendingAdminCount?: number;
   listingCount?: number;
   activeRentalCount?: number;
+  savedCount?: number;
+  remainingQuota?: number;
+  dailyLimit?: number;
   isSwitchingRole?: boolean;
   isSavingName?: boolean;
   onSwitchMode: (mode: ActiveRoleMode) => Promise<void> | void;
   onUpdateFullName?: (fullName: string) => Promise<void> | void;
   onNavigateBrowseRentals?: () => void;
+  onNavigateWishlist?: () => void;
   onNavigateVerification: () => void;
   onNavigateAdminQueue?: () => void;
   onNavigateMyListings?: () => void;
@@ -58,11 +63,15 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
   pendingAdminCount = 0,
   listingCount = 0,
   activeRentalCount = 0,
+  savedCount = 0,
+  remainingQuota = 5,
+  dailyLimit = 5,
   isSwitchingRole = false,
   isSavingName = false,
   onSwitchMode,
   onUpdateFullName,
   onNavigateBrowseRentals,
+  onNavigateWishlist,
   onNavigateVerification,
   onNavigateAdminQueue,
   onNavigateMyListings,
@@ -267,21 +276,43 @@ export const ProfileRoleScreen: React.FC<ProfileRoleScreenProps> = ({
               </View>
             </View>
             <Text className="text-[13px] leading-[19px] text-[#475569]">
-              Search active rentals by parish or zone, filter by UGX price, bedrooms, and utilities, and switch between List View and Map View.
+              Search active rentals by parish or zone, save favorites to your Wishlist, and unlock verified landlord contacts ({remainingQuota}/{dailyLimit} daily unlocks left).
             </Text>
-            {onNavigateBrowseRentals && (
-              <Pressable
-                onPress={onNavigateBrowseRentals}
-                accessibilityRole="button"
-                className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
-              >
-                <Search size={17} color="#FFFFFF" />
-                <Text className="text-[14px] font-semibold text-white">
-                  Discover Rental Homes
-                </Text>
-                <ChevronRight size={17} color="#FFFFFF" />
-              </Pressable>
-            )}
+            <View className="gap-2.5">
+              {onNavigateBrowseRentals && (
+                <Pressable
+                  onPress={onNavigateBrowseRentals}
+                  accessibilityRole="button"
+                  className="h-[48px] rounded-xl bg-[#0F5132] active:bg-[#093622] flex-row items-center justify-center gap-2 px-4"
+                >
+                  <Search size={17} color="#FFFFFF" />
+                  <Text className="text-[14px] font-semibold text-white">
+                    Discover Rental Homes
+                  </Text>
+                  <ChevronRight size={17} color="#FFFFFF" />
+                </Pressable>
+              )}
+              {onNavigateWishlist && (
+                <Pressable
+                  onPress={onNavigateWishlist}
+                  accessibilityRole="button"
+                  className="h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] active:bg-[#F1EFEA] flex-row items-center justify-between px-4"
+                >
+                  <View className="flex-row items-center gap-2.5">
+                    <Bookmark size={17} color="#0F5132" />
+                    <Text className="text-[14px] font-semibold text-[#0F172A]">
+                      Saved Wishlist
+                    </Text>
+                  </View>
+                  <View className="flex-row items-center gap-1.5">
+                    <Text className="text-[13px] font-mono font-semibold text-[#0F5132] tabular-nums">
+                      {savedCount}
+                    </Text>
+                    <ChevronRight size={16} color="#475569" />
+                  </View>
+                </Pressable>
+              )}
+            </View>
           </View>
         ) : (
           <View className="bg-white border border-[#E6E4DD] rounded-2xl p-5">

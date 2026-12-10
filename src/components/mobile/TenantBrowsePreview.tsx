@@ -3,10 +3,8 @@ import {
   AlertCircle,
   ArrowLeft,
   BedDouble,
+  Bookmark,
   Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Compass,
   Copy,
   Home,
@@ -21,7 +19,7 @@ import {
   Navigation,
   RefreshCw,
   Search,
-  ShieldCheck,
+  ShieldAlert,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -44,10 +42,14 @@ import {
 import type {
   PropertyCategory,
   PropertyListing,
-  PropertySecurityFeature,
   PropertyUtility,
 } from "../../types/sprint2";
-import { LeafletMapPreview } from "./LeafletMapPreview";
+import type {
+  ContactUnlockRecord,
+  RollingQuotaSummary,
+} from "../../types/sprint4";
+import { DAILY_CONTACT_UNLOCK_LIMIT } from "../../utils/leadConnection";
+import { PropertyDetailSheet } from "./PropertyDetailSheet";
 import {
   TenantDiscoveryMap,
   type MapBasemapStyle,
@@ -59,6 +61,19 @@ interface TenantBrowsePreviewProps {
   isLoadingMore?: boolean;
   hasMoreRemote?: boolean;
   errorMessage?: string | null;
+  isAuthenticated?: boolean;
+  savedPropertyIds?: string[];
+  contactUnlocks?: ContactUnlockRecord[];
+  quotaSummary?: RollingQuotaSummary;
+  nowMs?: number;
+  togglingSavePropertyId?: string | null;
+  unlockingPropertyId?: string | null;
+  unlockError?: string | null;
+  onToggleSave?: (property: PropertyListing) => Promise<void> | void;
+  onUnlockContact?: (property: PropertyListing) => Promise<void> | void;
+  onOpenWishlist?: () => void;
+  onRequireSignIn?: (reason: string) => void;
+  onDismissUnlockError?: () => void;
   onRefresh?: () => Promise<void> | void;
   onLoadMoreRemote?: () => Promise<void> | void;
   onBack: () => void;
@@ -96,12 +111,6 @@ const UTILITY_LABELS: Record<PropertyUtility, string> = {
   water_tank: "Backup Tank",
 };
 
-const SECURITY_LABELS: Record<PropertySecurityFeature, string> = {
-  gate: "Lockable Gate",
-  askari: "24/7 Askari",
-  perimeter_wall: "Perimeter Wall",
-};
-
 const PRICE_PRESETS: Array<{
   id: string;
   label: string;
@@ -126,12 +135,34 @@ function formatUgx(amount: number): string {
   return `UGX ${amount.toLocaleString("en-US")}`;
 }
 
+const EMPTY_QUOTA: RollingQuotaSummary = {
+  dailyLimit: DAILY_CONTACT_UNLOCK_LIMIT,
+  usedQuota: 0,
+  remainingQuota: DAILY_CONTACT_UNLOCK_LIMIT,
+  nextResetAtMs: null,
+  nextResetAt: null,
+  activeUnlocks: [],
+};
+
 export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
   listings,
   isLoading = false,
   isLoadingMore = false,
   hasMoreRemote = false,
   errorMessage = null,
+  isAuthenticated = true,
+  savedPropertyIds = [],
+  contactUnlocks = [],
+  quotaSummary = EMPTY_QUOTA,
+  nowMs = Date.now(),
+  togglingSavePropertyId = null,
+  unlockingPropertyId = null,
+  unlockError = null,
+  onToggleSave,
+  onUnlockContact,
+  onOpenWishlist,
+  onRequireSignIn,
+  onDismissUnlockError,
   onRefresh,
   onLoadMoreRemote,
   onBack,
@@ -151,8 +182,8 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
     string | null
   >(null);
   const [detailPropertyId, setDetailPropertyId] = useState<string | null>(null);
-  const [galleryIndex, setGalleryIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [authBannerReason, setAuthBannerReason] = useState<string | null>(null);
 
   // Live Uganda place search + reverse-geocoded coordinate inspector
   const [placeResults, setPlaceResults] = useState<GeocodedPlace[]>([]);
@@ -167,12 +198,20 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [copiedCoords, setCopiedCoords] = useState(false);
 
-  // Live reverse-geocoded place info on property detail sheet
-  const [detailResolvedPlace, setDetailResolvedPlace] =
-    useState<GeocodedPlace | null>(null);
-  const [isLoadingDetailPlace, setIsLoadingDetailPlace] = useState(false);
-
   const searchAbortRef = useRef<AbortController | null>(null);
+  const savedSet = useMemo(() => new Set(savedPropertyIds), [savedPropertyIds]);
+  const activeUnlockMap = useMemo(() => {
+    const map = new Map<string, ContactUnlockRecord>();
+    for (const u of quotaSummary.activeUnlocks) {
+      map.set(u.propertyId, u);
+    }
+    for (const u of contactUnlocks) {
+      if (u.expiresAtMs > nowMs && !map.has(u.propertyId)) {
+        map.set(u.propertyId, u);
+      }
+    }
+    return map;
+  }, [quotaSummary.activeUnlocks, contactUnlocks, nowMs]);
 
   // Enforce status == "active" && isDeleted == false + all active filters
   const matchingListings = useMemo(
@@ -242,25 +281,6 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
     [matchingListings, detailPropertyId]
   );
 
-  // Auto-resolve real street/parish details when opening property detail view
-  useEffect(() => {
-    if (!detailProperty) {
-      setDetailResolvedPlace(null);
-      return;
-    }
-    const controller = new AbortController();
-    setIsLoadingDetailPlace(true);
-    void reverseGeocodeLocation(
-      detailProperty.location.latitude,
-      detailProperty.location.longitude,
-      controller.signal
-    )
-      .then((place) => setDetailResolvedPlace(place))
-      .finally(() => setIsLoadingDetailPlace(false));
-
-    return () => controller.abort();
-  }, [detailProperty?.id]);
-
   // Nearest active listing to the currently inspected/searched location
   const nearestToInspected = useMemo(() => {
     if (!inspectedLocation || matchingListings.length === 0) return null;
@@ -324,7 +344,20 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
 
   const openDetail = (listing: PropertyListing) => {
     setDetailPropertyId(listing.id);
-    setGalleryIndex(0);
+  };
+
+  const handleCardBookmarkClick = (
+    e: React.MouseEvent,
+    listing: PropertyListing
+  ) => {
+    e.stopPropagation();
+    if (!isAuthenticated) {
+      setAuthBannerReason(
+        "Sign in via WhatsApp OTP to save favorite properties to your Wishlist."
+      );
+      return;
+    }
+    void onToggleSave?.(listing);
   };
 
   const handleSelectPlaceResult = (place: GeocodedPlace) => {
@@ -404,275 +437,31 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
     }
   };
 
-  // ==================== PROPERTY OVERVIEW (READ-ONLY SPRINT 3) ====================
+  // ==================== PROPERTY DETAIL + LEAD CONNECTION (SPRINT 4) ====================
   if (detailProperty) {
-    const photos = detailProperty.media ?? [];
-    const safeIndex =
-      photos.length > 0 ? Math.min(galleryIndex, photos.length - 1) : 0;
-    const currentPhoto = photos[safeIndex];
-    const beds = inferBedroomCount(detailProperty);
-
-    const detailShellClass = isFullScreenMap
-      ? "fixed inset-0 z-50 bg-[#F7F6F2] overflow-y-auto thin-scroll"
-      : "flex flex-col min-h-full bg-[#F7F6F2]";
-
     return (
-      <div className={detailShellClass}>
-        <div className="sticky top-0 z-20 flex items-center justify-between px-3.5 h-14 bg-white/95 backdrop-blur-md border-b border-[#E6E4DD] shrink-0">
-          <button
-            type="button"
-            onClick={() => setDetailPropertyId(null)}
-            aria-label="Back to discovery feed"
-            className="w-11 h-11 rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#0F172A]"
-          >
-            <ArrowLeft className="w-[20px] h-[20px]" />
-          </button>
-          <span className="text-[14px] font-semibold text-[#0F172A] truncate px-2">
-            {detailProperty.location.parishZone},{" "}
-            {detailProperty.location.district}
-          </span>
-          {viewMode === "map" ? (
-            <button
-              type="button"
-              onClick={() => setIsFullScreenMap((prev) => !prev)}
-              aria-label="Toggle full screen"
-              className="w-11 h-11 rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#0F172A]"
-            >
-              {isFullScreenMap ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4" />
-              )}
-            </button>
-          ) : (
-            <div className="w-11" />
-          )}
-        </div>
-
-        <div
-          className={`p-4 pb-8 flex flex-col gap-4 ${
-            isFullScreenMap ? "max-w-3xl mx-auto w-full" : ""
-          }`}
-        >
-          <div className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
-            <div className="relative aspect-[4/3] bg-[#EAE7DF]">
-              {currentPhoto && !failedImages[currentPhoto.url] ? (
-                <img
-                  src={currentPhoto.url}
-                  alt={detailProperty.title}
-                  referrerPolicy="no-referrer"
-                  onError={() => markImageFailed(currentPhoto.url)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F5132] to-[#1C1B18] text-white p-4 text-center">
-                  <Home className="w-8 h-8 mb-2 opacity-90" />
-                  <span className="text-[13px] font-semibold">
-                    {detailProperty.title}
-                  </span>
-                </div>
-              )}
-
-              {photos.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGalleryIndex((prev) =>
-                        prev === 0 ? photos.length - 1 : prev - 1
-                      )
-                    }
-                    aria-label="Previous photo"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGalleryIndex((prev) =>
-                        prev === photos.length - 1 ? 0 : prev + 1
-                      )
-                    }
-                    aria-label="Next photo"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </>
-              )}
-
-              {photos.length > 0 && (
-                <div className="absolute bottom-2.5 right-2.5 bg-black/65 text-white text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md">
-                  {safeIndex + 1}/{photos.length}
-                </div>
-              )}
-            </div>
-
-            {photos.length > 1 && (
-              <div className="p-2.5 flex items-center gap-2 overflow-x-auto thin-scroll border-t border-[#E6E4DD]">
-                {photos.map((photo, idx) => (
-                  <button
-                    key={photo.publicId || idx}
-                    type="button"
-                    onClick={() => setGalleryIndex(idx)}
-                    className={`w-16 h-12 rounded-lg overflow-hidden border-2 shrink-0 transition-all ${
-                      idx === safeIndex
-                        ? "border-[#0F5132]"
-                        : "border-transparent opacity-70 hover:opacity-100"
-                    }`}
-                  >
-                    {!failedImages[photo.url] ? (
-                      <img
-                        src={photo.url}
-                        alt={`Photo ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        onError={() => markImageFailed(photo.url)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-[#EAE7DF] flex items-center justify-center text-[10px] font-mono text-[#475569]">
-                        #{idx + 1}
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 flex flex-col gap-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="text-[20px] font-bold text-[#0F5132] tabular-nums">
-                {formatUgx(detailProperty.priceUgx)}
-                <span className="text-[12px] font-medium text-[#475569]">
-                  {" "}
-                  / {detailProperty.billingCycle === "semester" ? "semester" : "month"}
-                </span>
-              </div>
-              <span className="text-[12px] font-semibold text-[#475569] tabular-nums">
-                {beds} {beds === 1 ? "Bed" : "Beds"} ·{" "}
-                {CATEGORY_LABELS[detailProperty.category]}
-              </span>
-            </div>
-
-            <h2 className="text-[16px] font-bold text-[#0F172A] leading-[22px]">
-              {detailProperty.title}
-            </h2>
-
-            <div className="flex items-center gap-1.5 text-[13px] text-[#475569]">
-              <MapPin className="w-4 h-4 text-[#0F5132] shrink-0" />
-              <span>
-                {detailProperty.location.parishZone} ·{" "}
-                {detailProperty.location.district} District
-              </span>
-            </div>
-
-            <div className="pt-2.5 border-t border-[#E6E4DD] flex items-center gap-2 text-[12px] text-[#0F5132] font-semibold">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>Verified Active Listing</span>
-            </div>
-          </div>
-
-          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4">
-            <h3 className="text-[13px] font-bold text-[#0F172A] mb-1.5">
-              Description
-            </h3>
-            <p className="text-[13px] leading-[20px] text-[#475569]">
-              {detailProperty.description}
-            </p>
-          </div>
-
-          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 flex flex-col gap-3">
-            <h3 className="text-[13px] font-bold text-[#0F172A]">
-              Utilities &amp; Security
-            </h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              {detailProperty.utilities.map((util) => (
-                <div
-                  key={util}
-                  className="flex items-center gap-2 text-[12px] text-[#0F172A]"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-[#0F5132] shrink-0" />
-                  <span>{UTILITY_LABELS[util]}</span>
-                </div>
-              ))}
-              {detailProperty.securityFeatures.map((sec) => (
-                <div
-                  key={sec}
-                  className="flex items-center gap-2 text-[12px] text-[#0F172A]"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-[#0F5132] shrink-0" />
-                  <span>{SECURITY_LABELS[sec]}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[13px] font-bold text-[#0F172A]">
-                Neighbourhood Location &amp; Coordinates
-              </h3>
-              <button
-                type="button"
-                onClick={() =>
-                  void handleCopyCoordinates(
-                    detailProperty.location.latitude,
-                    detailProperty.location.longitude
-                  )
-                }
-                className="h-7 px-2.5 rounded-lg border border-[#E6E4DD] bg-[#F7F6F2] text-[11px] font-mono font-semibold text-[#0F5132] flex items-center gap-1"
-              >
-                {copiedCoords ? (
-                  <>
-                    <Check className="w-3 h-3" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    <span>
-                      {detailProperty.location.latitude.toFixed(4)},{" "}
-                      {detailProperty.location.longitude.toFixed(4)}
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-[#F7F6F2] border border-[#E6E4DD] px-3 py-2.5 text-[12px] text-[#475569]">
-              {isLoadingDetailPlace ? (
-                <span className="flex items-center gap-1.5 text-[#0F5132] font-medium">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Fetching OpenStreetMap place name...</span>
-                </span>
-              ) : detailResolvedPlace ? (
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-semibold text-[#0F172A]">
-                    {detailResolvedPlace.name}
-                  </span>
-                  <span className="text-[11px] text-[#475569]">
-                    {detailResolvedPlace.displayName}
-                  </span>
-                </div>
-              ) : (
-                <span>
-                  {detailProperty.location.parishZone} ·{" "}
-                  {detailProperty.location.district}
-                </span>
-              )}
-            </div>
-
-            <LeafletMapPreview
-              latitude={detailProperty.location.latitude}
-              longitude={detailProperty.location.longitude}
-              readOnly
-              heightClassName={isFullScreenMap ? "h-[300px]" : "h-[210px]"}
-            />
-          </div>
-        </div>
-      </div>
+      <PropertyDetailSheet
+        property={detailProperty}
+        isAuthenticated={isAuthenticated}
+        isSaved={savedSet.has(detailProperty.id)}
+        isTogglingSave={togglingSavePropertyId === detailProperty.id}
+        activeUnlock={activeUnlockMap.get(detailProperty.id) ?? null}
+        quotaSummary={quotaSummary}
+        nowMs={nowMs}
+        isUnlocking={unlockingPropertyId === detailProperty.id}
+        unlockError={unlockError}
+        isFullScreen={isFullScreenMap}
+        onToggleFullScreen={
+          viewMode === "map"
+            ? () => setIsFullScreenMap((prev) => !prev)
+            : undefined
+        }
+        onToggleSave={(item) => onToggleSave?.(item)}
+        onUnlockContact={(item) => onUnlockContact?.(item)}
+        onRequireSignIn={(reason) => onRequireSignIn?.(reason)}
+        onDismissUnlockError={onDismissUnlockError}
+        onBack={() => setDetailPropertyId(null)}
+      />
     );
   }
 
@@ -887,26 +676,45 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsFullScreenMap((prev) => !prev)}
-                aria-label={
-                  isFullScreenMap ? "Exit full screen map" : "Expand full screen map"
-                }
-                className="h-9 px-2.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[11px] font-semibold text-[#0F172A] flex items-center gap-1.5 shrink-0 whitespace-nowrap"
-              >
-                {isFullScreenMap ? (
-                  <>
-                    <Minimize2 className="w-3.5 h-3.5 text-[#0F5132]" />
-                    <span className="hidden sm:inline">Exit Full Screen</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="w-3.5 h-3.5 text-[#0F5132]" />
-                    <span>Full Screen</span>
-                  </>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onOpenWishlist && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFullScreenMap(false);
+                      onOpenWishlist();
+                    }}
+                    aria-label="Open Saved Wishlist"
+                    className="h-9 px-2.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#E6F4EC] text-[11px] font-semibold text-[#0F5132] flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" fill={savedPropertyIds.length > 0 ? "#0F5132" : "none"} />
+                    <span className="font-mono tabular-nums">
+                      {savedPropertyIds.length}
+                    </span>
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFullScreenMap((prev) => !prev)}
+                  aria-label={
+                    isFullScreenMap ? "Exit full screen map" : "Expand full screen map"
+                  }
+                  className="h-9 px-2.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[11px] font-semibold text-[#0F172A] flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                >
+                  {isFullScreenMap ? (
+                    <>
+                      <Minimize2 className="w-3.5 h-3.5 text-[#0F5132]" />
+                      <span className="hidden sm:inline">Exit Full Screen</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-3.5 h-3.5 text-[#0F5132]" />
+                      <span>Full Screen</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Row 2: Live Location & Parish Search + Filters */}
@@ -1335,13 +1143,13 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
   // ==================== PAGINATED LIST VIEW (US-301) ====================
   return (
     <div className="flex flex-col min-h-full bg-[#F7F6F2]">
-      {/* Sticky Top Header with List / Map Toggle */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#E6E4DD] px-3.5 h-14 flex items-center justify-between gap-2 shrink-0">
+      {/* Sticky Top Header with List / Map Toggle & Wishlist */}
+      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#E6E4DD] px-3 h-14 flex items-center justify-between gap-1.5 shrink-0">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to account"
-          className="w-11 h-11 rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#0F172A] shrink-0"
+          className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#0F172A] shrink-0"
         >
           <ArrowLeft className="w-[20px] h-[20px]" />
         </button>
@@ -1351,7 +1159,7 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
           <button
             type="button"
             onClick={() => switchViewMode("list")}
-            className="h-8 px-3 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap bg-[#0F5132] text-white"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap bg-[#0F5132] text-white"
           >
             <List className="w-3.5 h-3.5" />
             <span>List View</span>
@@ -1359,28 +1167,44 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
           <button
             type="button"
             onClick={() => switchViewMode("map")}
-            className="h-8 px-3 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap text-[#475569] hover:text-[#0F172A]"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap text-[#475569] hover:text-[#0F172A]"
           >
             <MapIcon className="w-3.5 h-3.5" />
             <span>Map View</span>
           </button>
         </div>
 
-        {onRefresh ? (
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            disabled={isLoading}
-            aria-label="Refresh active listings"
-            className="w-11 h-11 rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#475569] shrink-0 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`w-[17px] h-[17px] ${isLoading ? "animate-spin text-[#0F5132]" : ""}`}
-            />
-          </button>
-        ) : (
-          <div className="w-11 shrink-0" />
-        )}
+        <div className="flex items-center gap-0.5 shrink-0">
+          {onOpenWishlist && (
+            <button
+              type="button"
+              onClick={onOpenWishlist}
+              aria-label="Open Saved Wishlist"
+              className="min-w-[44px] min-h-[44px] px-2 rounded-xl flex items-center justify-center gap-1 hover:bg-[#E6F4EC] text-[#0F5132] shrink-0"
+            >
+              <Bookmark
+                className="w-[17px] h-[17px]"
+                fill={savedPropertyIds.length > 0 ? "#0F5132" : "none"}
+              />
+              <span className="text-[11px] font-mono font-bold tabular-nums">
+                {savedPropertyIds.length}
+              </span>
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              disabled={isLoading}
+              aria-label="Refresh active listings"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center hover:bg-[#F1EFEA] text-[#475569] shrink-0 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-[17px] h-[17px] ${isLoading ? "animate-spin text-[#0F5132]" : ""}`}
+              />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Neighborhood / Parish Search & Filter Bar */}
@@ -1471,6 +1295,32 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
         </div>
       )}
 
+      {/* Unauthenticated Save Auth Gate Banner */}
+      {authBannerReason && !isAuthenticated && (
+        <div className="mx-4 mt-3 bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-xl p-3 flex flex-col gap-2">
+          <div className="flex items-start gap-2 text-[12px] text-[#6E3900]">
+            <ShieldAlert className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+            <span className="flex-1">{authBannerReason}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onRequireSignIn?.(authBannerReason)}
+              className="h-8 px-3 rounded-lg bg-[#0F5132] text-white text-[11px] font-semibold"
+            >
+              Sign in via WhatsApp OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthBannerReason(null)}
+              className="h-8 px-3 rounded-lg bg-white border border-[#D97706]/30 text-[11px] font-semibold text-[#6E3900]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Paginated List */}
       <div className="px-4 pt-3 pb-8 flex flex-col gap-3">
         <div className="flex items-center justify-between text-[12px] text-[#475569] px-0.5">
@@ -1527,11 +1377,29 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
                 .map((u) => UTILITY_LABELS[u])
                 .join(" · ");
 
+              const isSaved = savedSet.has(item.id);
+              const isUnlocked = activeUnlockMap.has(item.id);
+
               return (
                 <article
                   key={item.id}
-                  className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden transition-colors hover:border-[#0F5132]/40"
+                  className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden transition-colors hover:border-[#0F5132]/40 relative"
                 >
+                  {onToggleSave && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleCardBookmarkClick(e, item)}
+                      disabled={togglingSavePropertyId === item.id}
+                      aria-label={isSaved ? "Unsave property" : "Save property"}
+                      className="absolute top-2.5 right-2.5 z-10 w-11 h-11 rounded-xl bg-white/95 backdrop-blur-sm border border-[#E6E4DD] shadow-sm flex items-center justify-center text-[#0F5132] hover:bg-[#E6F4EC]"
+                    >
+                      <Bookmark
+                        className="w-[18px] h-[18px]"
+                        fill={isSaved ? "#0F5132" : "none"}
+                      />
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => openDetail(item)}
@@ -1591,10 +1459,17 @@ export const TenantBrowsePreview: React.FC<TenantBrowsePreviewProps> = ({
                         </span>
                       </div>
 
-                      <p className="text-[12px] text-[#475569] truncate">
-                        {CATEGORY_LABELS[item.category]}
-                        {utilitiesSummary ? ` · ${utilitiesSummary}` : ""}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-[#475569]">
+                        <p className="truncate">
+                          {CATEGORY_LABELS[item.category]}
+                          {utilitiesSummary ? ` · ${utilitiesSummary}` : ""}
+                        </p>
+                        {isUnlocked && (
+                          <span className="text-[11px] font-semibold text-[#0F5132] shrink-0">
+                            Contact Unlocked
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </button>
                 </article>

@@ -15,9 +15,7 @@ import {
   AlertCircle,
   ArrowLeft,
   BedDouble,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  Bookmark,
   Home,
   Layers,
   List,
@@ -28,11 +26,10 @@ import {
   Navigation,
   RefreshCw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   X,
 } from "lucide-react-native";
-import { LeafletMapPickerWebView } from "../components/LeafletMapPickerWebView";
+import { PropertyDetailModal } from "../components/PropertyDetailModal";
 import {
   TenantDiscoveryMapWebView,
   type MapBasemapStyle,
@@ -46,9 +43,13 @@ import {
 import type {
   PropertyCategory,
   PropertyListing,
-  PropertySecurityFeature,
   PropertyUtility,
 } from "../types/property";
+import type {
+  ContactUnlockRecord,
+  RollingQuotaSummary,
+} from "../types/sprint4";
+import { DAILY_CONTACT_UNLOCK_LIMIT } from "../utils/leadConnection";
 import {
   DEFAULT_DISCOVERY_FILTERS,
   DISCOVERY_PAGE_SIZE,
@@ -66,6 +67,19 @@ export interface TenantBrowseScreenProps {
   isLoadingMore?: boolean;
   hasMoreRemote?: boolean;
   errorMessage?: string | null;
+  isAuthenticated?: boolean;
+  savedPropertyIds?: string[];
+  contactUnlocks?: ContactUnlockRecord[];
+  quotaSummary?: RollingQuotaSummary;
+  nowMs?: number;
+  togglingSavePropertyId?: string | null;
+  unlockingPropertyId?: string | null;
+  unlockError?: string | null;
+  onToggleSave?: (property: PropertyListing) => Promise<void> | void;
+  onUnlockContact?: (property: PropertyListing) => Promise<void> | void;
+  onOpenWishlist?: () => void;
+  onRequireSignIn?: (reason: string) => void;
+  onDismissUnlockError?: () => void;
   onRefresh?: () => Promise<void> | void;
   onLoadMoreRemote?: () => Promise<void> | void;
   onBack: () => void;
@@ -103,12 +117,6 @@ const UTILITY_LABELS: Record<PropertyUtility, string> = {
   water_tank: "Backup Tank",
 };
 
-const SECURITY_LABELS: Record<PropertySecurityFeature, string> = {
-  gate: "Lockable Gate",
-  askari: "24/7 Askari",
-  perimeter_wall: "Perimeter Wall",
-};
-
 const PRICE_PRESETS: Array<{
   id: string;
   label: string;
@@ -133,12 +141,34 @@ function formatUgx(amount: number): string {
   return `UGX ${amount.toLocaleString("en-US")}`;
 }
 
+const EMPTY_QUOTA: RollingQuotaSummary = {
+  dailyLimit: DAILY_CONTACT_UNLOCK_LIMIT,
+  usedQuota: 0,
+  remainingQuota: DAILY_CONTACT_UNLOCK_LIMIT,
+  nextResetAtMs: null,
+  nextResetAt: null,
+  activeUnlocks: [],
+};
+
 export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
   listings,
   isLoading = false,
   isLoadingMore = false,
   hasMoreRemote = false,
   errorMessage = null,
+  isAuthenticated = true,
+  savedPropertyIds = [],
+  contactUnlocks = [],
+  quotaSummary = EMPTY_QUOTA,
+  nowMs = Date.now(),
+  togglingSavePropertyId = null,
+  unlockingPropertyId = null,
+  unlockError = null,
+  onToggleSave,
+  onUnlockContact,
+  onOpenWishlist,
+  onRequireSignIn,
+  onDismissUnlockError,
   onRefresh,
   onLoadMoreRemote,
   onBack,
@@ -157,7 +187,6 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
     string | null
   >(null);
   const [detailPropertyId, setDetailPropertyId] = useState<string | null>(null);
-  const [galleryIndex, setGalleryIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Live Uganda place search + reverse-geocoded coordinate inspector
@@ -167,8 +196,20 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
   const [inspectedLocation, setInspectedLocation] =
     useState<GeocodedPlace | null>(null);
   const [isResolvingCoords, setIsResolvingCoords] = useState(false);
-  const [detailResolvedPlace, setDetailResolvedPlace] =
-    useState<GeocodedPlace | null>(null);
+
+  const savedSet = useMemo(() => new Set(savedPropertyIds), [savedPropertyIds]);
+  const activeUnlockMap = useMemo(() => {
+    const map = new Map<string, ContactUnlockRecord>();
+    for (const u of quotaSummary.activeUnlocks) {
+      map.set(u.propertyId, u);
+    }
+    for (const u of contactUnlocks) {
+      if (u.expiresAtMs > nowMs && !map.has(u.propertyId)) {
+        map.set(u.propertyId, u);
+      }
+    }
+    return map;
+  }, [quotaSummary.activeUnlocks, contactUnlocks, nowMs]);
 
   const matchingListings = useMemo(
     () => filterDiscoveryListings(listings, filters),
@@ -223,17 +264,6 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
     () => matchingListings.find((item) => item.id === detailPropertyId) ?? null,
     [matchingListings, detailPropertyId]
   );
-
-  useEffect(() => {
-    if (!detailProperty) {
-      setDetailResolvedPlace(null);
-      return;
-    }
-    void reverseGeocodeLocation(
-      detailProperty.location.latitude,
-      detailProperty.location.longitude
-    ).then((place) => setDetailResolvedPlace(place));
-  }, [detailProperty?.id]);
 
   const nearestToInspected = useMemo(() => {
     if (!inspectedLocation || matchingListings.length === 0) return null;
@@ -298,7 +328,6 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
   const openDetail = (listing: PropertyListing) => {
     setIsFullScreenMap(false);
     setDetailPropertyId(listing.id);
-    setGalleryIndex(0);
   };
 
   const handleMapCoordinateTap = async (coords: {
@@ -330,223 +359,25 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
     }
   };
 
-  // ==================== PROPERTY OVERVIEW (READ-ONLY SPRINT 3) ====================
+  // ==================== PROPERTY DETAIL + LEAD CONNECTION (SPRINT 4) ====================
   if (detailProperty) {
-    const photos = detailProperty.media ?? [];
-    const safeIndex =
-      photos.length > 0 ? Math.min(galleryIndex, photos.length - 1) : 0;
-    const currentPhoto = photos[safeIndex];
-    const beds = inferBedroomCount(detailProperty);
-
     return (
-      <SafeAreaView className="flex-1 bg-[#F7F6F2]">
-        <View className="flex-row items-center justify-between px-4 h-14 bg-white border-b border-[#E6E4DD]">
-          <Pressable
-            onPress={() => setDetailPropertyId(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Back to discovery feed"
-            className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
-          >
-            <ArrowLeft size={22} color="#0F172A" />
-          </Pressable>
-          <Text
-            numberOfLines={1}
-            className="flex-1 text-center text-[15px] font-semibold text-[#0F172A] px-2"
-          >
-            {detailProperty.location.parishZone},{" "}
-            {detailProperty.location.district}
-          </Text>
-          <View className="w-11" />
-        </View>
-
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="px-4 pt-4 pb-10 gap-4"
-        >
-          <View className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
-            <View className="relative h-[220px] bg-[#EAE7DF]">
-              {currentPhoto && !failedImages[currentPhoto.url] ? (
-                <Image
-                  source={{ uri: currentPhoto.url }}
-                  resizeMode="cover"
-                  onError={() => markImageFailed(currentPhoto.url)}
-                  className="w-full h-full"
-                />
-              ) : (
-                <View className="w-full h-full bg-[#0F5132] items-center justify-center p-4">
-                  <Home size={28} color="#FFFFFF" />
-                  <Text className="text-[13px] font-semibold text-white mt-2 text-center">
-                    {detailProperty.title}
-                  </Text>
-                </View>
-              )}
-
-              {photos.length > 1 && (
-                <>
-                  <Pressable
-                    onPress={() =>
-                      setGalleryIndex((prev) =>
-                        prev === 0 ? photos.length - 1 : prev - 1
-                      )
-                    }
-                    className="absolute left-2.5 top-[92px] w-9 h-9 rounded-full bg-black/55 items-center justify-center"
-                  >
-                    <ChevronLeft size={18} color="#FFFFFF" />
-                  </Pressable>
-                  <Pressable
-                    onPress={() =>
-                      setGalleryIndex((prev) =>
-                        prev === photos.length - 1 ? 0 : prev + 1
-                      )
-                    }
-                    className="absolute right-2.5 top-[92px] w-9 h-9 rounded-full bg-black/55 items-center justify-center"
-                  >
-                    <ChevronRight size={18} color="#FFFFFF" />
-                  </Pressable>
-                </>
-              )}
-
-              {photos.length > 0 && (
-                <View className="absolute bottom-2.5 right-2.5 bg-black/65 px-2 py-0.5 rounded-md">
-                  <Text className="text-[11px] font-mono text-white tabular-nums">
-                    {safeIndex + 1}/{photos.length}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {photos.length > 1 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerClassName="p-2.5 gap-2 border-t border-[#E6E4DD]"
-              >
-                {photos.map((photo, idx) => (
-                  <Pressable
-                    key={photo.publicId || idx}
-                    onPress={() => setGalleryIndex(idx)}
-                    className={`w-16 h-12 rounded-lg overflow-hidden border-2 ${
-                      idx === safeIndex
-                        ? "border-[#0F5132]"
-                        : "border-transparent opacity-70"
-                    }`}
-                  >
-                    {!failedImages[photo.url] ? (
-                      <Image
-                        source={{ uri: photo.url }}
-                        resizeMode="cover"
-                        onError={() => markImageFailed(photo.url)}
-                        className="w-full h-full"
-                      />
-                    ) : (
-                      <View className="w-full h-full bg-[#EAE7DF] items-center justify-center">
-                        <Text className="text-[10px] font-mono text-[#475569]">
-                          #{idx + 1}
-                        </Text>
-                      </View>
-                    )}
-                  </Pressable>
-                ))}
-              </ScrollView>
-            )}
-          </View>
-
-          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-4 gap-2.5">
-            <View className="flex-row items-baseline justify-between gap-2">
-              <Text className="text-[20px] font-bold text-[#0F5132] tabular-nums">
-                {formatUgx(detailProperty.priceUgx)}
-                <Text className="text-[12px] font-medium text-[#475569]">
-                  {" "}
-                  / {detailProperty.billingCycle === "semester" ? "semester" : "month"}
-                </Text>
-              </Text>
-              <Text className="text-[12px] font-semibold text-[#475569] tabular-nums">
-                {beds} {beds === 1 ? "Bed" : "Beds"} ·{" "}
-                {CATEGORY_LABELS[detailProperty.category]}
-              </Text>
-            </View>
-
-            <Text className="text-[16px] font-bold text-[#0F172A] leading-[22px]">
-              {detailProperty.title}
-            </Text>
-
-            <View className="flex-row items-center gap-1.5">
-              <MapPin size={15} color="#0F5132" />
-              <Text className="text-[13px] text-[#475569]">
-                {detailProperty.location.parishZone} ·{" "}
-                {detailProperty.location.district} District
-              </Text>
-            </View>
-
-            <View className="pt-2.5 border-t border-[#E6E4DD] flex-row items-center gap-2">
-              <ShieldCheck size={16} color="#0F5132" />
-              <Text className="text-[12px] font-semibold text-[#0F5132]">
-                Verified Active Listing
-              </Text>
-            </View>
-          </View>
-
-          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-4">
-            <Text className="text-[13px] font-bold text-[#0F172A] mb-1.5">
-              Description
-            </Text>
-            <Text className="text-[13px] leading-[20px] text-[#475569]">
-              {detailProperty.description}
-            </Text>
-          </View>
-
-          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-4 gap-3">
-            <Text className="text-[13px] font-bold text-[#0F172A]">
-              Utilities &amp; Security
-            </Text>
-            <View className="flex-row flex-wrap gap-y-2.5">
-              {detailProperty.utilities.map((util) => (
-                <View key={util} className="w-1/2 flex-row items-center gap-2">
-                  <CheckCircle2 size={15} color="#0F5132" />
-                  <Text className="text-[12px] text-[#0F172A]">
-                    {UTILITY_LABELS[util]}
-                  </Text>
-                </View>
-              ))}
-              {detailProperty.securityFeatures.map((sec) => (
-                <View key={sec} className="w-1/2 flex-row items-center gap-2">
-                  <CheckCircle2 size={15} color="#0F5132" />
-                  <Text className="text-[12px] text-[#0F172A]">
-                    {SECURITY_LABELS[sec]}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          <View className="bg-white border border-[#E6E4DD] rounded-2xl p-4 gap-2.5">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-[13px] font-bold text-[#0F172A]">
-                Neighbourhood Location &amp; Coordinates
-              </Text>
-              <Text className="text-[11px] font-mono font-semibold text-[#0F5132] tabular-nums">
-                {detailProperty.location.latitude.toFixed(4)},{" "}
-                {detailProperty.location.longitude.toFixed(4)}
-              </Text>
-            </View>
-            {detailResolvedPlace ? (
-              <View className="rounded-xl bg-[#F7F6F2] border border-[#E6E4DD] p-2.5">
-                <Text className="text-[12px] font-semibold text-[#0F172A]">
-                  {detailResolvedPlace.name}
-                </Text>
-                <Text className="text-[11px] text-[#475569] mt-0.5">
-                  {detailResolvedPlace.displayName}
-                </Text>
-              </View>
-            ) : null}
-            <LeafletMapPickerWebView
-              latitude={detailProperty.location.latitude}
-              longitude={detailProperty.location.longitude}
-              readOnly
-            />
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+      <PropertyDetailModal
+        property={detailProperty}
+        isAuthenticated={isAuthenticated}
+        isSaved={savedSet.has(detailProperty.id)}
+        isTogglingSave={togglingSavePropertyId === detailProperty.id}
+        activeUnlock={activeUnlockMap.get(detailProperty.id) ?? null}
+        quotaSummary={quotaSummary}
+        nowMs={nowMs}
+        isUnlocking={unlockingPropertyId === detailProperty.id}
+        unlockError={unlockError}
+        onToggleSave={(item) => onToggleSave?.(item)}
+        onUnlockContact={(item) => onUnlockContact?.(item)}
+        onRequireSignIn={(reason) => onRequireSignIn?.(reason)}
+        onDismissUnlockError={onDismissUnlockError}
+        onBack={() => setDetailPropertyId(null)}
+      />
     );
   }
 
@@ -746,16 +577,38 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
                 </Pressable>
               </View>
 
-              <Pressable
-                onPress={() => setIsFullScreenMap((prev) => !prev)}
-                className="w-9 h-9 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] items-center justify-center"
-              >
-                {isFullScreenMap ? (
-                  <Minimize2 size={15} color="#0F5132" />
-                ) : (
-                  <Maximize2 size={15} color="#0F5132" />
+              <View className="flex-row items-center gap-1.5">
+                {onOpenWishlist && (
+                  <Pressable
+                    onPress={() => {
+                      setIsFullScreenMap(false);
+                      onOpenWishlist();
+                    }}
+                    accessibilityLabel="Open Saved Wishlist"
+                    className="h-9 px-2.5 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] flex-row items-center gap-1"
+                  >
+                    <Bookmark
+                      size={14}
+                      color="#0F5132"
+                      fill={savedPropertyIds.length > 0 ? "#0F5132" : "none"}
+                    />
+                    <Text className="text-[11px] font-mono font-bold text-[#0F5132] tabular-nums">
+                      {savedPropertyIds.length}
+                    </Text>
+                  </Pressable>
                 )}
-              </Pressable>
+
+                <Pressable
+                  onPress={() => setIsFullScreenMap((prev) => !prev)}
+                  className="w-9 h-9 rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] items-center justify-center"
+                >
+                  {isFullScreenMap ? (
+                    <Minimize2 size={15} color="#0F5132" />
+                  ) : (
+                    <Maximize2 size={15} color="#0F5132" />
+                  )}
+                </Pressable>
+              </View>
             </View>
 
             <View className="flex-row items-center gap-2">
@@ -1083,18 +936,36 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
           </Pressable>
         </View>
 
-        {onRefresh ? (
-          <Pressable
-            onPress={() => void onRefresh()}
-            disabled={isLoading}
-            accessibilityLabel="Refresh active listings"
-            className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
-          >
-            <RefreshCw size={18} color="#475569" />
-          </Pressable>
-        ) : (
-          <View className="w-11" />
-        )}
+        <View className="flex-row items-center gap-1">
+          {onOpenWishlist && (
+            <Pressable
+              onPress={onOpenWishlist}
+              accessibilityLabel="Open Saved Wishlist"
+              className="h-11 px-2.5 rounded-xl flex-row items-center justify-center gap-1 active:bg-[#E6F4EC]"
+            >
+              <Bookmark
+                size={17}
+                color="#0F5132"
+                fill={savedPropertyIds.length > 0 ? "#0F5132" : "none"}
+              />
+              <Text className="text-[11px] font-mono font-bold text-[#0F5132] tabular-nums">
+                {savedPropertyIds.length}
+              </Text>
+            </Pressable>
+          )}
+          {onRefresh ? (
+            <Pressable
+              onPress={() => void onRefresh()}
+              disabled={isLoading}
+              accessibilityLabel="Refresh active listings"
+              className="w-11 h-11 rounded-xl items-center justify-center active:bg-[#F1EFEA]"
+            >
+              <RefreshCw size={18} color="#475569" />
+            </Pressable>
+          ) : !onOpenWishlist ? (
+            <View className="w-11" />
+          ) : null}
+        </View>
       </View>
 
       {/* Search & Filters */}
@@ -1261,70 +1132,105 @@ export const TenantBrowseScreen: React.FC<TenantBrowseScreenProps> = ({
             .slice(0, 2)
             .map((u) => UTILITY_LABELS[u])
             .join(" · ");
+          const isSaved = savedSet.has(item.id);
+          const isUnlocked = activeUnlockMap.has(item.id);
 
           return (
-            <Pressable
-              onPress={() => openDetail(item)}
-              className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden active:bg-[#F7F6F2]"
-            >
-              <View className="h-[185px] bg-[#EAE7DF]">
-                {cover && !failedImages[cover.url] ? (
-                  <Image
-                    source={{ uri: cover.url }}
-                    resizeMode="cover"
-                    onError={() => markImageFailed(cover.url)}
-                    className="w-full h-full"
-                  />
-                ) : (
-                  <View className="w-full h-full bg-[#0F5132] items-center justify-center p-4">
-                    <Home size={26} color="#FFFFFF" />
-                    <Text className="text-[12px] font-semibold text-white mt-1.5 text-center">
-                      {item.location.parishZone} · {item.location.district}
-                    </Text>
-                  </View>
-                )}
-              </View>
+            <View className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
+              <Pressable
+                onPress={() => openDetail(item)}
+                className="active:bg-[#F7F6F2]"
+              >
+                <View className="relative h-[185px] bg-[#EAE7DF]">
+                  {cover && !failedImages[cover.url] ? (
+                    <Image
+                      source={{ uri: cover.url }}
+                      resizeMode="cover"
+                      onError={() => markImageFailed(cover.url)}
+                      className="w-full h-full"
+                    />
+                  ) : (
+                    <View className="w-full h-full bg-[#0F5132] items-center justify-center p-4">
+                      <Home size={26} color="#FFFFFF" />
+                      <Text className="text-[12px] font-semibold text-white mt-1.5 text-center">
+                        {item.location.parishZone} · {item.location.district}
+                      </Text>
+                    </View>
+                  )}
 
-              <View className="p-4 gap-1.5">
-                <View className="flex-row items-baseline justify-between gap-2">
-                  <Text className="text-[17px] font-bold text-[#0F5132] tabular-nums">
-                    {formatUgx(item.priceUgx)}
-                    <Text className="text-[12px] font-medium text-[#475569]">
-                      {" "}
-                      / {item.billingCycle === "semester" ? "sem" : "mo"}
-                    </Text>
-                  </Text>
-                  <View className="flex-row items-center gap-1">
-                    <BedDouble size={14} color="#0F5132" />
-                    <Text className="text-[12px] font-semibold text-[#475569] tabular-nums">
-                      {beds} {beds === 1 ? "Bed" : "Beds"}
-                    </Text>
-                  </View>
+                  {onToggleSave && (
+                    <Pressable
+                      onPress={() => {
+                        if (!isAuthenticated) {
+                          onRequireSignIn?.(
+                            "Sign in via WhatsApp OTP to save properties."
+                          );
+                          return;
+                        }
+                        void onToggleSave(item);
+                      }}
+                      className="absolute top-2.5 right-2.5 w-11 h-11 rounded-xl bg-white/95 border border-[#E6E4DD] items-center justify-center"
+                    >
+                      <Bookmark
+                        size={18}
+                        color="#0F5132"
+                        fill={isSaved ? "#0F5132" : "none"}
+                      />
+                    </Pressable>
+                  )}
                 </View>
 
-                <Text className="text-[15px] font-bold text-[#0F172A] leading-[20px]">
-                  {item.title}
-                </Text>
+                <View className="p-4 gap-1.5">
+                  <View className="flex-row items-baseline justify-between gap-2">
+                    <Text className="text-[17px] font-bold text-[#0F5132] tabular-nums">
+                      {formatUgx(item.priceUgx)}
+                      <Text className="text-[12px] font-medium text-[#475569]">
+                        {" "}
+                        / {item.billingCycle === "semester" ? "sem" : "mo"}
+                      </Text>
+                    </Text>
+                    <View className="flex-row items-center gap-1">
+                      <BedDouble size={14} color="#0F5132" />
+                      <Text className="text-[12px] font-semibold text-[#475569] tabular-nums">
+                        {beds} {beds === 1 ? "Bed" : "Beds"}
+                      </Text>
+                    </View>
+                  </View>
 
-                <View className="flex-row items-center justify-between gap-2">
-                  <View className="flex-row items-center gap-1.5 flex-1">
-                    <MapPin size={14} color="#0F5132" />
-                    <Text className="text-[12px] text-[#475569] flex-1">
-                      {item.location.parishZone} · {item.location.district}
+                  <Text className="text-[15px] font-bold text-[#0F172A] leading-[20px]">
+                    {item.title}
+                  </Text>
+
+                  <View className="flex-row items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-1.5 flex-1">
+                      <MapPin size={14} color="#0F5132" />
+                      <Text className="text-[12px] text-[#475569] flex-1">
+                        {item.location.parishZone} · {item.location.district}
+                      </Text>
+                    </View>
+                    <Text className="text-[10px] font-mono text-[#64748B] tabular-nums">
+                      {item.location.latitude.toFixed(3)},{" "}
+                      {item.location.longitude.toFixed(3)}
                     </Text>
                   </View>
-                  <Text className="text-[10px] font-mono text-[#64748B] tabular-nums">
-                    {item.location.latitude.toFixed(3)},{" "}
-                    {item.location.longitude.toFixed(3)}
-                  </Text>
-                </View>
 
-                <Text numberOfLines={1} className="text-[12px] text-[#475569]">
-                  {CATEGORY_LABELS[item.category]}
-                  {utilitiesSummary ? ` · ${utilitiesSummary}` : ""}
-                </Text>
-              </View>
-            </Pressable>
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text
+                      numberOfLines={1}
+                      className="text-[12px] text-[#475569] flex-1"
+                    >
+                      {CATEGORY_LABELS[item.category]}
+                      {utilitiesSummary ? ` · ${utilitiesSummary}` : ""}
+                    </Text>
+                    {isUnlocked ? (
+                      <Text className="text-[11px] font-semibold text-[#0F5132]">
+                        Contact Unlocked
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </Pressable>
+            </View>
           );
         }}
         ListFooterComponent={

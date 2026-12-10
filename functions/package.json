@@ -1,0 +1,22 @@
+{
+  "name": "nyumba-direct-functions",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Functions for Nyumba Direct Sprint 4 anti-scraping lead connection quota",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "lint": "tsc --noEmit",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.2.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

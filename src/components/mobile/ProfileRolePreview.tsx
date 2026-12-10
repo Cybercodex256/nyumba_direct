@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   BadgeCheck,
+  Bookmark,
   Building2,
   ChevronRight,
   Clock,
@@ -30,11 +31,15 @@ interface ProfileRolePreviewProps {
   pendingAdminCount?: number;
   listingCount?: number;
   activeRentalCount?: number;
+  savedCount?: number;
+  remainingQuota?: number;
+  dailyLimit?: number;
   isSwitchingRole?: boolean;
   isSavingName?: boolean;
   onSwitchMode: (mode: ActiveRoleMode) => Promise<void> | void;
   onUpdateFullName?: (fullName: string) => Promise<void> | void;
   onNavigateBrowseRentals?: () => void;
+  onNavigateWishlist?: () => void;
   onNavigateVerification: () => void;
   onNavigateAdminQueue?: () => void;
   onNavigateMyListings?: () => void;
@@ -50,11 +55,15 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
   pendingAdminCount = 0,
   listingCount = 0,
   activeRentalCount = 0,
+  savedCount = 0,
+  remainingQuota = 5,
+  dailyLimit = 5,
   isSwitchingRole = false,
   isSavingName = false,
   onSwitchMode,
   onUpdateFullName,
   onNavigateBrowseRentals,
+  onNavigateWishlist,
   onNavigateVerification,
   onNavigateAdminQueue,
   onNavigateMyListings,
@@ -235,19 +244,37 @@ export const ProfileRolePreview: React.FC<ProfileRolePreviewProps> = ({
               </div>
             </div>
             <p className="text-[13px] leading-[19px] text-[#475569]">
-              Search active rentals by parish or zone, filter by UGX price, bedrooms, and utilities, and switch between List View and Map View.
+              Search active rentals by parish or zone, save favorites to your Wishlist, and unlock verified landlord contacts ({remainingQuota}/{dailyLimit} daily unlocks left).
             </p>
-            {onNavigateBrowseRentals && (
-              <button
-                type="button"
-                onClick={onNavigateBrowseRentals}
-                className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-              >
-                <Search className="w-4 h-4" />
-                <span>Discover Rental Homes</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            )}
+            <div className="flex flex-col gap-2.5">
+              {onNavigateBrowseRentals && (
+                <button
+                  type="button"
+                  onClick={onNavigateBrowseRentals}
+                  className="w-full h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#093622] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <Search className="w-4 h-4" />
+                  <span>Discover Rental Homes</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+              {onNavigateWishlist && (
+                <button
+                  type="button"
+                  onClick={onNavigateWishlist}
+                  className="w-full h-[48px] rounded-xl border border-[#E6E4DD] bg-[#F7F6F2] hover:bg-[#F1EFEA] text-[#0F172A] text-[14px] font-semibold flex items-center justify-between px-4 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Bookmark className="w-4 h-4 text-[#0F5132]" />
+                    <span>Saved Wishlist</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 font-mono text-[13px] text-[#0F5132] tabular-nums">
+                    <span>{savedCount}</span>
+                    <ChevronRight className="w-4 h-4 text-[#475569]" />
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">

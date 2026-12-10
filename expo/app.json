@@ -11,12 +11,17 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.nyumbadirect.app",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Nyumba Direct needs photo library access so landlords can upload National ID and property ownership proof."
+        "NSPhotoLibraryUsageDescription": "Nyumba Direct needs photo library access so landlords can upload National ID, property ownership proof, and rental listing photos.",
+        "LSApplicationQueriesSchemes": ["tel", "whatsapp"]
       }
     },
     "android": {
       "package": "com.nyumbadirect.app",
-      "permissions": ["android.permission.READ_MEDIA_IMAGES"]
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE"
+      ]
     },
     "plugins": [
       [
